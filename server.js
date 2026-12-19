@@ -16,7 +16,6 @@ const SHIFTS = {
 const GRACE_MINUTES = 15;
 const DEFAULT_SETTINGS = {
   shopLat: 21.402602, shopLng: 39.792198, radiusMeters: 30,
-  testMode: null, // {lat,lng,expiresAt}
 };
 
 // ---------- storage: Postgres if DATABASE_URL, else local JSON file ----------
@@ -105,7 +104,7 @@ async function listCheckins() {
       JOIN employees e ON e.id=c.employee_id ORDER BY c.checked_at`)).rows;
   }
   rows.sort((a, b) => new Date(a.checked_at) - new Date(b.checked_at));
-  // duration stops when next employee (same test/real stream) checks in
+  // duration stops when next employee checks in (legacy test records kept separate)
   return rows.map((c, i) => {
     const next = rows.slice(i + 1).find(x => !!x.is_test === !!c.is_test);
     const start = new Date(c.checked_at);
@@ -170,8 +169,7 @@ async function handler(req, res) {
   try {
     if (p === '/api/config' && req.method === 'GET') {
       const s = await getSettings();
-      const testActive = !!(s.testMode && new Date(s.testMode.expiresAt) > new Date());
-      return send(res, 200, { shifts: SHIFTS, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, testMode: testActive, adminConfigured: !!ADMIN_PASSWORD });
+      return send(res, 200, { shifts: SHIFTS, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, adminConfigured: !!ADMIN_PASSWORD });
     }
     if (p === '/api/register' && req.method === 'POST') {
       const { name, mobile } = await readBody(req);
@@ -203,13 +201,12 @@ async function handler(req, res) {
       if (!photo || !String(photo).startsWith('data:image/')) return send(res, 400, { error: 'صورة المحل مطلوبة للتحضير' });
       if (String(photo).length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'الصورة كبيرة جدًا' });
       const s = await getSettings();
-      const testActive = s.testMode && new Date(s.testMode.expiresAt) > new Date();
-      const center = testActive ? s.testMode : { lat: s.shopLat, lng: s.shopLng };
+      const center = { lat: s.shopLat, lng: s.shopLng };
       const distance = Math.round(haversine(lat, lng, center.lat, center.lng));
       if (distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
       const late = lateMinutes(shift);
-      const row = await addCheckin({ employee_id: emp.id, shift, lat, lng, distance_m: distance, late_minutes: late, photo_data: photo, is_test: !!testActive });
-      return send(res, 200, { ok: true, checked_at: row.checked_at, late_minutes: late, distance, is_test: !!testActive });
+      const row = await addCheckin({ employee_id: emp.id, shift, lat, lng, distance_m: distance, late_minutes: late, photo_data: photo, is_test: false });
+      return send(res, 200, { ok: true, checked_at: row.checked_at, late_minutes: late, distance, is_test: false });
     }
     // ----- admin -----
     if (p === '/api/admin/login' && req.method === 'POST') {
@@ -234,24 +231,13 @@ async function handler(req, res) {
         const { id } = await readBody(req);
         return send(res, 200, { ok: await unlinkEmployee(Number(id)) });
       }
-      if (p === '/api/admin/settings' && req.method === 'GET') return send(res, 200, await getSettings());
+      if (p === '/api/admin/settings' && req.method === 'GET') { const s = await getSettings(); delete s.testMode; return send(res, 200, s); }
       if (p === '/api/admin/settings' && req.method === 'PUT') {
         const b = await readBody(req); const s = await getSettings();
         if (typeof b.shopLat === 'number') s.shopLat = b.shopLat;
         if (typeof b.shopLng === 'number') s.shopLng = b.shopLng;
         if (typeof b.radiusMeters === 'number' && b.radiusMeters >= 5 && b.radiusMeters <= 500) s.radiusMeters = b.radiusMeters;
-        await setSettings(s); return send(res, 200, s);
-      }
-      if (p === '/api/admin/test-mode' && req.method === 'POST') {
-        const { lat, lng } = await readBody(req);
-        if (typeof lat !== 'number' || typeof lng !== 'number') return send(res, 400, { error: 'الموقع مطلوب' });
-        const s = await getSettings();
-        s.testMode = { lat, lng, expiresAt: new Date(Date.now() + 2 * 3600e3).toISOString() };
-        await setSettings(s); return send(res, 200, { ok: true, expiresAt: s.testMode.expiresAt });
-      }
-      if (p === '/api/admin/test-mode' && req.method === 'DELETE') {
-        const s = await getSettings(); s.testMode = null; await setSettings(s);
-        return send(res, 200, { ok: true });
+        delete s.testMode; await setSettings(s); return send(res, 200, s);
       }
       if (p === '/api/admin/export.csv' && req.method === 'GET') {
         const month = url.searchParams.get('month') || ''; // YYYY-MM in Riyadh time
@@ -259,7 +245,7 @@ async function handler(req, res) {
         if (/^\d{4}-\d{2}$/.test(month)) rows = rows.filter(c => new Date(new Date(c.checked_at).getTime() + 3 * 3600e3).toISOString().slice(0, 7) === month);
         const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
         const fmt = d => d ? new Date(new Date(d).getTime() + 3 * 3600e3).toISOString().replace('T', ' ').slice(0, 19) : '';
-        const lines = [['الموظف', 'الجوال', 'الشفت', 'وقت التحضير', 'التأخير (دقيقة)', 'المسافة عن المحل (متر)', 'انتهى عند قدوم التالي', 'مدة الدوام (دقيقة)'].join(',')];
+        const lines = [['الموظف', 'الجوال', 'الشفت', 'وقت التحضير (ميلادي)', 'التأخير (دقيقة)', 'المسافة عن المحل (متر)', 'انتهى عند قدوم التالي (ميلادي)', 'مدة الدوام (دقيقة)'].join(',')];
         for (const c of rows) lines.push([esc(c.employee_name), esc(c.mobile), esc(SHIFTS[c.shift].label), esc(fmt(c.checked_at)), c.late_minutes, c.distance_m, esc(fmt(c.ended_at)), c.duration_minutes ?? ''].join(','));
         return send(res, 200, '\ufeff' + lines.join('\r\n'), 'text/csv; charset=utf-8',
           { 'Content-Disposition': `attachment; filename="attendance-${month || 'all'}.csv"` });
