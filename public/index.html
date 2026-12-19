@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تحضير الموظفين | UP</title>
+<style>
+:root{--green:#213427;--beige:#EDBC78}
+*{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+body{margin:0;background:var(--green);color:#fff;min-height:100vh}
+header{text-align:center;padding:18px 12px 4px}
+header img{width:170px;height:110px;object-fit:cover;object-position:center;border-radius:14px}
+h1{color:var(--beige);margin:8px 0 2px;font-size:24px}
+.sub{opacity:.85;font-size:14px}
+main{max-width:560px;margin:14px auto;padding:0 14px 40px}
+.card{background:#2a4433;border:1px solid #3a5a44;border-radius:16px;padding:18px;margin-bottom:14px}
+label{display:block;margin:12px 0 6px;color:var(--beige);font-weight:600}
+input,select{width:100%;padding:12px;border-radius:10px;border:1px solid #4a6b54;background:#1b2c20;color:#fff;font-size:16px}
+button{width:100%;padding:14px;margin-top:16px;border:0;border-radius:12px;background:var(--beige);color:var(--green);font-size:17px;font-weight:800;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.ghost{background:transparent;color:var(--beige);border:1px solid var(--beige)}
+.msg{margin-top:12px;padding:10px;border-radius:10px;display:none}
+.msg.ok{display:block;background:#14532d}.msg.err{display:block;background:#7f1d1d}
+#photoPreview{width:100%;border-radius:12px;margin-top:10px;display:none}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 5px;border-bottom:1px solid #3a5a44;text-align:right;vertical-align:top}
+th{color:var(--beige)}
+td img{width:54px;height:54px;object-fit:cover;border-radius:8px}
+.hidden{display:none}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.badge{background:var(--beige);color:var(--green);border-radius:8px;padding:1px 7px;font-size:12px;font-weight:700}
+</style>
+</head>
+<body>
+<header>
+  <img src="/logo.jpg" alt="UP">
+  <h1>تحضير الموظفين</h1>
+  <div class="sub">فرع الرصيفة — التحضير بالصورة والموقع داخل المحل</div>
+  <div class="sub" id="testBadge"></div>
+</header>
+<main>
+  <section class="card" id="registerCard">
+    <h2>تسجيل أول مرة</h2>
+    <label>الاسم</label><input id="regName" autocomplete="name">
+    <label>رقم الجوال</label><input id="regMobile" inputmode="tel" placeholder="05xxxxxxxx">
+    <button id="registerBtn">تسجيل وحفظ الجهاز</button>
+    <div class="msg" id="regMsg"></div>
+  </section>
+
+  <section class="card hidden" id="checkinCard">
+    <h2>أهلًا <span id="empName"></span></h2>
+    <label>الشفت</label>
+    <select id="shift">
+      <option value="morning">شفت الصباح (5 فجرًا – 2 ظهرًا)</option>
+      <option value="evening">شفت المساء (1 ظهرًا – 10 ليلًا)</option>
+      <option value="night">شفت الليل (9 ليلًا – 6 فجرًا)</option>
+    </select>
+    <label>صورة المحل</label>
+    <input id="photo" type="file" accept="image/*" capture="environment">
+    <img id="photoPreview" alt="">
+    <button class="ghost" id="locBtn">تحديد موقعي</button>
+    <div class="sub" id="locStatus">الموقع مطلوب، والتحضير ما يفتح إلا داخل نطاق المحل.</div>
+    <button id="checkinBtn" disabled>تحضير دخول</button>
+    <div class="msg" id="checkMsg"></div>
+  </section>
+
+  <section class="card">
+    <button class="ghost" id="adminToggle">دخول المدير</button>
+    <div id="adminArea" class="hidden">
+      <div id="adminLogin">
+        <label>كلمة سر المدير</label><input id="adminPassword" type="password">
+        <button id="adminLoginBtn">دخول</button>
+        <div class="msg" id="adminMsg"></div>
+      </div>
+      <div id="adminPanel" class="hidden">
+        <h2>الإدارة والسجلات</h2>
+        <div id="summary" class="sub"></div>
+        <div class="row">
+          <input id="exportMonth" type="month">
+          <button id="exportBtn">تصدير إكسل (CSV)</button>
+        </div>
+        <h3>موقع المحل والنطاق</h3>
+        <div class="row"><input id="shopLat" placeholder="خط العرض"><input id="shopLng" placeholder="خط الطول"><input id="radius" placeholder="النطاق بالمتر" inputmode="numeric"></div>
+        <button class="ghost" id="setHereBtn">تثبيت موقع المحل من هنا</button>
+        <button id="saveSettingsBtn">حفظ الموقع والنطاق</button>
+        <h3>تجربة بموقعي الحالي</h3>
+        <button class="ghost" id="testStartBtn">بدء التجربة من موقعي (ساعتين)</button>
+        <button class="ghost" id="testStopBtn">إيقاف التجربة</button>
+        <h3>الموظفون</h3><div id="employees"></div>
+        <h3>السجلات</h3><div id="records" style="overflow-x:auto"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let token=localStorage.getItem('deviceToken')||'';
+let coords=null, photoData='';
+function showMsg(el,text,ok){el.textContent=text;el.className='msg '+(ok?'ok':'err');}
+async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...opts});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'حدث خطأ');return d;}
+function defaultShift(){const h=new Date().getHours();return h>=4&&h<12?'morning':h>=12&&h<20?'evening':'night';}
+$('shift').value=defaultShift();
+async function init(){
+  try{const c=await api('/api/config');if(c.testMode)$('testBadge').innerHTML='<span class="badge">وضع التجربة مفعّل</span>';}catch(e){}
+  if(token){try{const d=await api('/api/me');$('empName').textContent=d.employee.name;$('registerCard').classList.add('hidden');$('checkinCard').classList.remove('hidden');}catch(e){token='';localStorage.removeItem('deviceToken');}}
+}
+init();
+$('registerBtn').onclick=async()=>{try{const d=await api('/api/register',{method:'POST',body:JSON.stringify({name:$('regName').value,mobile:$('regMobile').value})});token=d.token;localStorage.setItem('deviceToken',token);showMsg($('regMsg'),'تم التسجيل وحفظ الجهاز',true);init();}catch(e){showMsg($('regMsg'),e.message,false);}};
+$('photo').onchange=()=>{const f=$('photo').files[0];if(!f)return;const img=new Image();img.onload=()=>{const scale=Math.min(1,1024/img.width);const cv=document.createElement('canvas');cv.width=img.width*scale;cv.height=img.height*scale;cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);photoData=cv.toDataURL('image/jpeg',0.75);$('photoPreview').src=photoData;$('photoPreview').style.display='block';updateBtn();};img.src=URL.createObjectURL(f);};
+function getLocation(){return new Promise((res,rej)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>res(p.coords),rej,{enableHighAccuracy:true,timeout:15000}):rej(new Error('الموقع غير مدعوم')));}
+$('locBtn').onclick=async()=>{try{coords=await getLocation();$('locStatus').textContent='تم تحديد الموقع بدقة تقريبية '+Math.round(coords.accuracy)+' متر';updateBtn();}catch(e){$('locStatus').textContent='تعذّر تحديد الموقع، اسمح بالموقع وحاول مرة أخرى';}};
+function updateBtn(){$('checkinBtn').disabled=!(coords&&photoData);}
+$('checkinBtn').onclick=async()=>{try{const d=await api('/api/checkin',{method:'POST',body:JSON.stringify({shift:$('shift').value,lat:coords.latitude,lng:coords.longitude,photo:photoData})});showMsg($('checkMsg'),'تم التحضير'+(d.is_test?' (تجربة)':'')+(d.late_minutes?' — تأخير '+d.late_minutes+' دقيقة بعد السماح':' — بدون تأخير'),true);}catch(e){showMsg($('checkMsg'),e.message,false);}};
+// admin
+$('adminToggle').onclick=()=>$('adminArea').classList.toggle('hidden');
+$('adminLoginBtn').onclick=async()=>{try{await api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('adminPassword').value})});$('adminLogin').classList.add('hidden');$('adminPanel').classList.remove('hidden');loadAdmin();}catch(e){showMsg($('adminMsg'),e.message,false);}};
+const fmt=d=>d?new Date(d).toLocaleString('ar-SA',{timeZone:'Asia/Riyadh'}):'—';
+async function loadAdmin(){
+  const s=await api('/api/admin/settings');$('shopLat').value=s.shopLat;$('shopLng').value=s.shopLng;$('radius').value=s.radiusMeters;
+  const {employees}=await api('/api/admin/employees');
+  $('employees').innerHTML='<table><tr><th>الاسم</th><th>الجوال</th><th>الجهاز</th><th></th></tr>'+employees.map(e=>`<tr><td>${e.name}</td><td>${e.mobile}</td><td>${e.linked?'مرتبط':'مفصول'}</td><td>${e.linked?`<button class="ghost" onclick="unlink(${e.id})">فصل الجهاز</button>`:''}</td></tr>`).join('')+'</table>';
+  const {records}=await api('/api/admin/records');
+  const real=records.filter(r=>!r.is_test);
+  const lateTotal=real.reduce((a,r)=>a+(r.late_minutes||0),0);
+  $('summary').textContent=`إجمالي التحضيرات: ${real.length} — مجموع دقائق التأخير: ${lateTotal}`;
+  $('records').innerHTML='<table><tr><th>الصورة</th><th>الموظف</th><th>الشفت</th><th>الوقت</th><th>تأخير</th><th>المدة</th></tr>'+records.map(r=>`<tr><td>${r.photo_data?`<img src="${r.photo_data}">`:''}</td><td>${r.employee_name}${r.is_test?' (تجربة)':''}<br>${r.mobile}</td><td>${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}</td><td>${fmt(r.checked_at)}</td><td>${r.late_minutes} د</td><td>${r.duration_minutes==null?'جارٍ':r.duration_minutes+' د'}</td></tr>`).join('')+'</table>';
+}
+window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.stringify({id})});loadAdmin();};
+$('exportBtn').onclick=()=>{location.href='/api/admin/export.csv'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
+$('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
+$('saveSettingsBtn').onclick=async()=>{await api('/api/admin/settings',{method:'PUT',body:JSON.stringify({shopLat:Number($('shopLat').value),shopLng:Number($('shopLng').value),radiusMeters:Number($('radius').value)})});alert('تم الحفظ');};
+$('testStartBtn').onclick=async()=>{const c=await getLocation();await api('/api/admin/test-mode',{method:'POST',body:JSON.stringify({lat:c.latitude,lng:c.longitude})});alert('بدأت التجربة من موقعك الحالي لمدة ساعتين');};
+$('testStopBtn').onclick=async()=>{await api('/api/admin/test-mode',{method:'DELETE'});alert('أُوقفت التجربة');};
+</script>
+</body>
+</html>
