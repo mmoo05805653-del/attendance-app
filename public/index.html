@@ -79,7 +79,7 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
         <div id="summary" class="sub"></div>
         <div class="row">
           <input id="exportMonth" type="month">
-          <button id="exportBtn">تصدير إكسل (CSV)</button>
+          <button id="exportBtn">تصدير إكسل</button>
         </div>
         <h3>موقع المحل والنطاق</h3>
         <div class="row"><input id="shopLat" placeholder="خط العرض"><input id="shopLng" placeholder="خط الطول"><input id="radius" placeholder="النطاق بالمتر" inputmode="numeric"></div>
@@ -127,7 +127,7 @@ async function loadAdmin(){
 }
 window.showPhoto=img=>{$('lightboxImg').src=img.src;$('lightboxCap').textContent='صورة التحضير — اضغط للإغلاق';$('lightbox').style.display='flex';};
 window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.stringify({id})});loadAdmin();};
-$('exportBtn').onclick=()=>{location.href='/api/admin/export.csv'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
+$('exportBtn').onclick=()=>{location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
 $('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
 $('saveSettingsBtn').onclick=async()=>{await api('/api/admin/settings',{method:'PUT',body:JSON.stringify({shopLat:Number($('shopLat').value),shopLng:Number($('shopLng').value),radiusMeters:Number($('radius').value)})});alert('تم الحفظ');};
 </script>
