@@ -54,6 +54,7 @@ async function getSettings() {
   const r = await pool.query("SELECT value FROM settings WHERE key='main'");
   return { ...DEFAULT_SETTINGS, ...(r.rows[0] ? r.rows[0].value : {}) };
 }
+function testModeOn(s) { return !!(s.testUntil && Date.now() < new Date(s.testUntil).getTime()); }
 async function setSettings(s) {
   if (!pool) { loadJson().settings = s; saveJson(); return; }
   await pool.query("INSERT INTO settings(key,value) VALUES('main',$1) ON CONFLICT(key) DO UPDATE SET value=$1", [JSON.stringify(s)]);
@@ -316,7 +317,7 @@ async function handler(req, res) {
       const s = await getSettings();
       const center = { lat: s.shopLat, lng: s.shopLng };
       const distance = Math.round(haversine(lat, lng, center.lat, center.lng));
-      if (distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
+      if (!testModeOn(s) && distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
       const late = lateMinutes(shift);
       const row = await addCheckin({ employee_id: emp.id, shift, lat, lng, distance_m: distance, late_minutes: late, photo_data: photo, is_test: false });
       return send(res, 200, { ok: true, checked_at: row.checked_at, late_minutes: late, distance, is_test: false });
@@ -331,7 +332,7 @@ async function handler(req, res) {
       if (String(photo).length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'الصورة كبيرة جدًا' });
       const s = await getSettings();
       const distance = Math.round(haversine(lat, lng, s.shopLat, s.shopLng));
-      if (distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
+      if (!testModeOn(s) && distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
       const rows = await listCheckins();
       const open = rows.filter(r => r.employee_id === emp.id && !r.is_test && !r.checked_out_at).pop();
       if (!open) return send(res, 400, { error: 'ما عندك تحضير دخول مفتوح' });
@@ -392,13 +393,15 @@ async function handler(req, res) {
         const { id } = await readBody(req);
         return send(res, 200, { ok: await unlinkEmployee(Number(id)) });
       }
-      if (p === '/api/admin/settings' && req.method === 'GET') { const s = await getSettings(); delete s.testMode; return send(res, 200, s); }
+      if (p === '/api/admin/settings' && req.method === 'GET') { const s = await getSettings(); return send(res, 200, { ...s, testMode: testModeOn(s) }); }
       if (p === '/api/admin/settings' && req.method === 'PUT') {
         const b = await readBody(req); const s = await getSettings();
         if (typeof b.shopLat === 'number') s.shopLat = b.shopLat;
         if (typeof b.shopLng === 'number') s.shopLng = b.shopLng;
         if (typeof b.radiusMeters === 'number' && b.radiusMeters >= 5 && b.radiusMeters <= 500) s.radiusMeters = b.radiusMeters;
-        delete s.testMode; await setSettings(s); return send(res, 200, s);
+        if (b.testMode === true) s.testUntil = new Date(Date.now() + 2 * 3600e3).toISOString();
+        if (b.testMode === false) s.testUntil = null;
+        await setSettings(s); return send(res, 200, { ...s, testMode: testModeOn(s) });
       }
       if (p === '/api/admin/export.xlsx' && req.method === 'GET') {
         const { buf, filename } = await buildAttendanceExport(url.searchParams.get('month') || '');
