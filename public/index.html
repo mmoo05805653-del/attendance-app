@@ -48,6 +48,7 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
   <div class="sub">فرع الرصيفة — التحضير بالصورة والموقع داخل المحل</div>
 </header>
 <main>
+  <div class="sub" id="makkahClock" style="text-align:center"></div>
   <section class="card" id="registerCard">
     <h2>تسجيل أول مرة</h2>
     <label>الاسم</label><input id="regName" autocomplete="name">
@@ -91,6 +92,20 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
         <div class="row"><input id="shopLat" placeholder="خط العرض"><input id="shopLng" placeholder="خط الطول"><input id="radius" placeholder="النطاق بالمتر" inputmode="numeric"></div>
         <button class="ghost" id="setHereBtn">تثبيت موقع المحل من هنا</button>
         <button id="saveSettingsBtn">حفظ الموقع والنطاق</button>
+        <h3>إضافة تحضير يدوي</h3>
+        <label>الموظف</label><select id="manualEmp"></select>
+        <label>الشفت</label>
+        <select id="manualShift">
+          <option value="morning">شفت الصباح</option>
+          <option value="evening">شفت المساء</option>
+          <option value="night">شفت الليل</option>
+        </select>
+        <label>تاريخ ووقت الدخول (بتوقيت مكة، ميلادي)</label>
+        <input id="manualIn" type="datetime-local">
+        <label>تاريخ ووقت الخروج (اختياري)</label>
+        <input id="manualOut" type="datetime-local">
+        <button id="manualAddBtn">إضافة التحضير</button>
+        <div class="msg" id="manualMsg"></div>
         <h3>الموظفون</h3><div id="employees"></div>
         <h3>السجلات</h3><div id="records" style="overflow-x:auto"></div>
       </div>
@@ -110,6 +125,8 @@ async function init(){
   if(token){try{const d=await api('/api/me');$('empName').textContent=d.employee.name;$('registerCard').classList.add('hidden');$('checkinCard').classList.remove('hidden');loadMyRecords();}catch(e){token='';localStorage.removeItem('deviceToken');}}
 }
 init();
+function tickClock(){$('makkahClock').textContent='توقيت مكة: '+new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())+' م';}
+tickClock();setInterval(tickClock,1000);
 function logout(){token='';localStorage.removeItem('deviceToken');document.cookie='admin=; Path=/; Max-Age=0';location.reload();}
 $('logoutBtn').onclick=e=>{e.preventDefault();logout();};
 $('adminLogoutBtn').onclick=logout;
@@ -138,6 +155,7 @@ async function loadMyRecords(){try{const {records}=await api('/api/my-records');
 async function loadAdmin(){
   const s=await api('/api/admin/settings');$('shopLat').value=s.shopLat;$('shopLng').value=s.shopLng;$('radius').value=s.radiusMeters;
   const {employees}=await api('/api/admin/employees');
+  $('manualEmp').innerHTML=employees.map(e=>`<option value="${e.id}">${e.name} — ${e.mobile}</option>`).join('');
   $('employees').innerHTML='<table><tr><th>الاسم</th><th>الجوال</th><th>الجهاز</th><th></th></tr>'+employees.map(e=>`<tr><td>${e.name}</td><td>${e.mobile}</td><td>${e.linked?'مرتبط':'مفصول'}</td><td>${e.linked?`<button class="ghost" onclick="unlink(${e.id})">فصل الجهاز</button>`:`<button class="ghost" onclick="delEmployee(${e.id},'${e.name}')">حذف الموظف</button>`}</td></tr>`).join('')+'</table>';
   const {records}=await api('/api/admin/records');
   const real=records.filter(r=>!r.is_test);
@@ -151,6 +169,7 @@ window.delRecord=async id=>{if(!confirm('حذف هذا التحضير وصورت
 window.adminCheckout=async id=>{if(!confirm('تسجيل خروج هذا الموظف من حساب المدير؟'))return;try{await api('/api/admin/checkout',{method:'POST',body:JSON.stringify({id})});loadAdmin();}catch(e){alert(e.message);}};
 window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' وكل تحضيراته نهائيًا؟'))return;await api('/api/admin/employee?id='+id,{method:'DELETE'});loadAdmin();};
 $('exportBtn').onclick=()=>{location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
+$('manualAddBtn').onclick=async()=>{try{const inn=$('manualIn').value,out=$('manualOut').value;if(!inn)throw new Error('اختر تاريخ ووقت الدخول');await api('/api/admin/manual-record',{method:'POST',body:JSON.stringify({employee_id:Number($('manualEmp').value),shift:$('manualShift').value,checked_at:inn+':00+03:00',checked_out_at:out?out+':00+03:00':null})});showMsg($('manualMsg'),'تمت إضافة التحضير',true);loadAdmin();}catch(e){showMsg($('manualMsg'),e.message,false);}};
 $('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
 $('saveSettingsBtn').onclick=async()=>{await api('/api/admin/settings',{method:'PUT',body:JSON.stringify({shopLat:Number($('shopLat').value),shopLng:Number($('shopLng').value),radiusMeters:Number($('radius').value)})});alert('تم الحفظ');};
 </script>
