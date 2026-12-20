@@ -87,6 +87,7 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
         <button id="saveSettingsBtn">حفظ الموقع والنطاق</button>
         <h3>الموظفون</h3><div id="employees"></div>
         <h3>السجلات</h3><div id="records" style="overflow-x:auto"></div>
+        <button class="ghost" id="clearRecordsBtn">حذف كل التحضيرات</button>
       </div>
   </section>
 </main>
@@ -135,6 +136,7 @@ window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.
 $('exportBtn').onclick=()=>{location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
 $('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
 $('saveSettingsBtn').onclick=async()=>{await api('/api/admin/settings',{method:'PUT',body:JSON.stringify({shopLat:Number($('shopLat').value),shopLng:Number($('shopLng').value),radiusMeters:Number($('radius').value)})});alert('تم الحفظ');};
+$('clearRecordsBtn').onclick=async()=>{if(!confirm('حذف كل التحضيرات نهائيًا؟'))return;const d=await api('/api/admin/records',{method:'DELETE'});alert('تم حذف '+d.deleted+' تحضير');loadAdmin();};
 </script>
 </body>
 </html>
