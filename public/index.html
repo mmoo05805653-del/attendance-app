@@ -64,11 +64,11 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
       <option value="evening">شفت المساء (1 ظهرًا – 10 ليلًا)</option>
       <option value="night">شفت الليل (9 ليلًا – 6 فجرًا)</option>
     </select>
+    <button class="ghost" id="locBtn">تحديث موقعي</button>
+    <div class="sub" id="locStatus">حدّث موقعك قبل التصوير، والتحضير ما يفتح إلا داخل نطاق المحل.</div>
     <label>صورة المحل</label>
     <input id="photo" type="file" accept="image/*" capture="environment">
     <img id="photoPreview" alt="">
-    <button class="ghost" id="locBtn">تحديد موقعي</button>
-    <div class="sub" id="locStatus">الموقع مطلوب، والتحضير ما يفتح إلا داخل نطاق المحل.</div>
     <button id="checkinBtn" disabled>تحضير دخول</button>
     <button id="checkoutBtn" disabled style="margin-top:10px">تحضير خروج</button>
     <div class="sub" id="checkoutHint">زر الخروج يفتح قبل نهاية دوامك بـ10 دقائق وبشرط وجود موظف ثاني حضّر دخوله.</div>
@@ -124,7 +124,9 @@ $('registerBtn').onclick=async()=>{
 };
 $('photo').onchange=()=>{const f=$('photo').files[0];if(!f)return;const img=new Image();img.onload=()=>{const scale=Math.min(1,1024/img.width);const cv=document.createElement('canvas');cv.width=img.width*scale;cv.height=img.height*scale;cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);photoData=cv.toDataURL('image/jpeg',0.75);$('photoPreview').src=photoData;$('photoPreview').style.display='block';updateBtn();};img.src=URL.createObjectURL(f);};
 function getLocation(){return new Promise((res,rej)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>res(p.coords),rej,{enableHighAccuracy:true,timeout:15000}):rej(new Error('الموقع غير مدعوم')));}
-$('locBtn').onclick=async()=>{try{coords=await getLocation();$('locStatus').textContent='تم تحديد الموقع بدقة تقريبية '+Math.round(coords.accuracy)+' متر';updateBtn();}catch(e){$('locStatus').textContent='تعذّر تحديد الموقع، اسمح بالموقع وحاول مرة أخرى';}};
+let shopCfg=null;
+function distMeters(a,b,c,d){const R=6371000,rad=x=>x*Math.PI/180;const dLat=rad(c-a),dLng=rad(d-b);const h=Math.sin(dLat/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dLng/2)**2;return Math.round(2*R*Math.asin(Math.sqrt(h)));}
+$('locBtn').onclick=async()=>{try{coords=await getLocation();if(!shopCfg)shopCfg=await api('/api/config');const dist=distMeters(coords.latitude,coords.longitude,shopCfg.shopLat,shopCfg.shopLng);const inside=dist<=shopCfg.radiusMeters;$('locStatus').innerHTML=inside?`<span style="color:#2fbf71;font-weight:700">أنت داخل نطاق المحل (${dist} متر)</span>`:`<span style="color:#e5484d;font-weight:700">أنت خارج نطاق المحل (${dist} متر، المسموح ${shopCfg.radiusMeters} متر)</span>`;updateBtn();}catch(e){$('locStatus').textContent='تعذّر تحديد الموقع، اسمح بالموقع وحاول مرة أخرى';}};
 let canCheckout=false;
 function updateBtn(){$('checkinBtn').disabled=!(coords&&photoData);$('checkoutBtn').disabled=!(coords&&photoData&&canCheckout);}
 $('checkinBtn').onclick=async()=>{try{const d=await api('/api/checkin',{method:'POST',body:JSON.stringify({shift:$('shift').value,lat:coords.latitude,lng:coords.longitude,photo:photoData})});showMsg($('checkMsg'),'تم التحضير'+(d.late_minutes?' — تأخير '+d.late_minutes+' دقيقة بعد السماح':' — بدون تأخير'),true);loadMyRecords();}catch(e){showMsg($('checkMsg'),e.message,false);}};
