@@ -325,6 +325,19 @@ async function handler(req, res) {
         else { const r = await pool.query('DELETE FROM checkins'); deleted = r.rowCount; }
         return send(res, 200, { ok: true, deleted });
       }
+      if (p === '/api/admin/record' && req.method === 'DELETE') {
+        const id = Number(url.searchParams.get('id'));
+        if (!pool) { const db = loadJson(); const n = db.checkins.length; db.checkins = db.checkins.filter(c => c.id !== id); saveJson(); return send(res, 200, { ok: true, deleted: n - db.checkins.length }); }
+        const r = await pool.query('DELETE FROM checkins WHERE id=$1', [id]);
+        return send(res, 200, { ok: true, deleted: r.rowCount });
+      }
+      if (p === '/api/admin/employee' && req.method === 'DELETE') {
+        const id = Number(url.searchParams.get('id'));
+        if (!pool) { const db = loadJson(); db.checkins = db.checkins.filter(c => c.employee_id !== id); const n = db.employees.length; db.employees = db.employees.filter(e => e.id !== id); saveJson(); return send(res, 200, { ok: true, deleted: n - db.employees.length }); }
+        await pool.query('DELETE FROM checkins WHERE employee_id=$1', [id]);
+        const r = await pool.query('DELETE FROM employees WHERE id=$1', [id]);
+        return send(res, 200, { ok: true, deleted: r.rowCount });
+      }
       if (p === '/api/admin/employees' && req.method === 'GET') {
         const emps = await listEmployees();
         return send(res, 200, { employees: emps.map(e => ({ id: e.id, name: e.name, mobile: e.mobile, linked: !!e.device_token_hash, created_at: e.created_at })) });
