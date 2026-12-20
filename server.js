@@ -390,6 +390,26 @@ async function handler(req, res) {
         else await pool.query('UPDATE checkins SET checked_out_at=now() WHERE id=$1', [rec.id]);
         return send(res, 200, { ok: true });
       }
+      if (p === '/api/admin/manual-record' && req.method === 'POST') {
+        const b = await readBody(req);
+        const empId = Number(b.employee_id);
+        if (!empId || !SHIFTS[b.shift]) return send(res, 400, { error: 'اختر الموظف والشفت' });
+        const start = new Date(b.checked_at), end = b.checked_out_at ? new Date(b.checked_out_at) : null;
+        if (isNaN(start)) return send(res, 400, { error: 'تاريخ ووقت الدخول غير صحيح' });
+        if (end && (isNaN(end) || end <= start)) return send(res, 400, { error: 'وقت الخروج لازم يكون بعد الدخول' });
+        const late = lateMinutes(b.shift, start);
+        if (!pool) {
+          const db = loadJson();
+          const row = { id: db.seq++, employee_id: empId, shift: b.shift, checked_at: start.toISOString(),
+            checked_out_at: end ? end.toISOString() : null, lat: null, lng: null, distance_m: null,
+            late_minutes: late, photo_data: null, is_test: false };
+          db.checkins.push(row); saveJson(); return send(res, 200, { ok: true, id: row.id });
+        }
+        const r = await pool.query(
+          'INSERT INTO checkins(employee_id,shift,checked_at,checked_out_at,late_minutes,is_test) VALUES($1,$2,$3,$4,$5,false) RETURNING id',
+          [empId, b.shift, start.toISOString(), end ? end.toISOString() : null, late]);
+        return send(res, 200, { ok: true, id: r.rows[0].id });
+      }
       if (p === '/api/admin/records' && req.method === 'DELETE') {
         let deleted = 0;
         if (!pool) { const db = loadJson(); deleted = db.checkins.length; db.checkins = []; saveJson(); }
