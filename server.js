@@ -15,6 +15,17 @@ const SHIFTS = {
   night: { label: 'شفت الليل', start: '21:00', end: '06:00', hours: 9 },
 };
 const GRACE_MINUTES = 15;
+// Friday: morning shift off; evening shift 12:50-21:50.
+function shiftTimes(shiftKey, at) {
+  const riyadh = new Date(new Date(at).getTime() + 3 * 3600e3);
+  const isFriday = riyadh.getUTCDay() === 5;
+  if (isFriday && shiftKey === 'evening') return { start: '12:50', end: '21:50', hours: 9 };
+  return SHIFTS[shiftKey];
+}
+function isFridayMorningOff(shiftKey, at = new Date()) {
+  const riyadh = new Date(new Date(at).getTime() + 3 * 3600e3);
+  return shiftKey === 'morning' && riyadh.getUTCDay() === 5;
+}
 const DEFAULT_SETTINGS = {
   shopLat: 21.402602, shopLng: 39.792198, radiusMeters: 30,
 };
@@ -111,7 +122,7 @@ async function listCheckins() {
   return rows.map((c, i) => {
     const next = rows.slice(i + 1).find(x => !!x.is_test === !!c.is_test && x.employee_id !== c.employee_id);
     const start = new Date(c.checked_at);
-    const shiftEnd = new Date(start.getTime() + SHIFTS[c.shift].hours * 3600e3);
+    const shiftEnd = new Date(start.getTime() + shiftTimes(c.shift, c.checked_at).hours * 3600e3);
     const out = c.checked_out_at ? new Date(c.checked_out_at) : null;
     const durationMinutes = out ? Math.max(0, Math.round((Math.min(out, shiftEnd) - start) / 60000)) : null;
     const checkoutOpensAt = new Date(shiftEnd.getTime() - 10 * 60000);
@@ -133,7 +144,7 @@ function haversine(lat1, lng1, lat2, lng2) {
 }
 // Saudi time = UTC+3 (no DST). Shift start candidates in Riyadh wall time.
 function lateMinutes(shiftKey, now = new Date()) {
-  const [h, m] = SHIFTS[shiftKey].start.split(':').map(Number);
+  const [h, m] = shiftTimes(shiftKey, now).start.split(':').map(Number);
   const riyadh = new Date(now.getTime() + 3 * 3600e3);
   let best = null;
   for (const dayOffset of [-1, 0, 1]) {
@@ -145,7 +156,7 @@ function lateMinutes(shiftKey, now = new Date()) {
 }
 function arrivalDelta(shiftKey, at) {
   const now = new Date(at);
-  const [h, m] = SHIFTS[shiftKey].start.split(':').map(Number);
+  const [h, m] = shiftTimes(shiftKey, at).start.split(':').map(Number);
   const riyadh = new Date(now.getTime() + 3 * 3600e3);
   let best = null;
   for (const dayOffset of [-1, 0, 1]) {
@@ -311,6 +322,7 @@ async function handler(req, res) {
       if (!emp) return send(res, 401, { error: 'سجّل أولًا من هذا الجهاز' });
       const { shift, lat, lng, photo } = await readBody(req);
       if (!SHIFTS[shift]) return send(res, 400, { error: 'اختر الشفت' });
+      if (isFridayMorningOff(shift)) return send(res, 403, { error: 'شفت الصباح يوم الجمعة إجازة' });
       if (typeof lat !== 'number' || typeof lng !== 'number') return send(res, 400, { error: 'الموقع مطلوب للتحضير' });
       if (!photo || !String(photo).startsWith('data:image/')) return send(res, 400, { error: 'صورة المحل مطلوبة للتحضير' });
       if (String(photo).length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'الصورة كبيرة جدًا' });
@@ -365,6 +377,18 @@ async function handler(req, res) {
       if (p === '/api/admin/records' && req.method === 'GET') {
         const rows = await listCheckins();
         return send(res, 200, { records: rows.reverse() });
+      }
+      if (p === '/api/admin/checkout' && req.method === 'POST') {
+        const { id } = await readBody(req);
+        const rows = await listCheckins();
+        const rec = rows.find(r => r.id === Number(id));
+        if (!rec) return send(res, 404, { error: 'التحضير غير موجود' });
+        if (rec.checked_out_at) return send(res, 400, { error: 'الموظف مسجل خروجه أصلًا' });
+        const shiftEnd = new Date(new Date(rec.checked_at).getTime() + shiftTimes(rec.shift, rec.checked_at).hours * 3600e3);
+        if (Date.now() < shiftEnd.getTime()) return send(res, 403, { error: 'ما تقدر تسجل خروجه إلا بعد نهاية دوامه الرسمي' });
+        if (!pool) { const db = loadJson(); const c = db.checkins.find(x => x.id === rec.id); c.checked_out_at = new Date().toISOString(); saveJson(); }
+        else await pool.query('UPDATE checkins SET checked_out_at=now() WHERE id=$1', [rec.id]);
+        return send(res, 200, { ok: true });
       }
       if (p === '/api/admin/records' && req.method === 'DELETE') {
         let deleted = 0;
