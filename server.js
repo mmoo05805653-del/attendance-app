@@ -317,7 +317,7 @@ async function handler(req, res) {
       const s = await getSettings();
       const center = { lat: s.shopLat, lng: s.shopLng };
       const distance = Math.round(haversine(lat, lng, center.lat, center.lng));
-      if (!testModeOn(s) && distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
+      if (distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
       const late = lateMinutes(shift);
       const row = await addCheckin({ employee_id: emp.id, shift, lat, lng, distance_m: distance, late_minutes: late, photo_data: photo, is_test: false });
       return send(res, 200, { ok: true, checked_at: row.checked_at, late_minutes: late, distance, is_test: false });
@@ -332,7 +332,7 @@ async function handler(req, res) {
       if (String(photo).length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'الصورة كبيرة جدًا' });
       const s = await getSettings();
       const distance = Math.round(haversine(lat, lng, s.shopLat, s.shopLng));
-      if (!testModeOn(s) && distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
+      if (distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
       const rows = await listCheckins();
       const open = rows.filter(r => r.employee_id === emp.id && !r.is_test && !r.checked_out_at).pop();
       if (!open) return send(res, 400, { error: 'ما عندك تحضير دخول مفتوح' });
