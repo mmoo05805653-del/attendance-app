@@ -71,6 +71,8 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
     <div class="sub" id="locStatus">الموقع مطلوب، والتحضير ما يفتح إلا داخل نطاق المحل.</div>
     <button id="checkinBtn" disabled>تحضير دخول</button>
     <div class="msg" id="checkMsg"></div>
+    <h2 style="margin-top:26px">تحضيراتي</h2>
+    <div id="myRecords" class="sub">جارٍ التحميل…</div>
     <div style="text-align:center;margin-top:26px"><a href="#" id="logoutBtn" style="color:#e5484d;font-size:13px;text-decoration:none">تسجيل خروج</a></div>
   </section>
 
@@ -103,7 +105,7 @@ function defaultShift(){const h=new Date().getHours();return h>=4&&h<12?'morning
 $('shift').value=defaultShift();
 async function init(){
   try{await api('/api/config');}catch(e){}
-  if(token){try{const d=await api('/api/me');$('empName').textContent=d.employee.name;$('registerCard').classList.add('hidden');$('checkinCard').classList.remove('hidden');}catch(e){token='';localStorage.removeItem('deviceToken');}}
+  if(token){try{const d=await api('/api/me');$('empName').textContent=d.employee.name;$('registerCard').classList.add('hidden');$('checkinCard').classList.remove('hidden');loadMyRecords();}catch(e){token='';localStorage.removeItem('deviceToken');}}
 }
 init();
 function logout(){token='';localStorage.removeItem('deviceToken');document.cookie='admin=; Path=/; Max-Age=0';location.reload();}
@@ -122,9 +124,10 @@ $('photo').onchange=()=>{const f=$('photo').files[0];if(!f)return;const img=new 
 function getLocation(){return new Promise((res,rej)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>res(p.coords),rej,{enableHighAccuracy:true,timeout:15000}):rej(new Error('الموقع غير مدعوم')));}
 $('locBtn').onclick=async()=>{try{coords=await getLocation();$('locStatus').textContent='تم تحديد الموقع بدقة تقريبية '+Math.round(coords.accuracy)+' متر';updateBtn();}catch(e){$('locStatus').textContent='تعذّر تحديد الموقع، اسمح بالموقع وحاول مرة أخرى';}};
 function updateBtn(){$('checkinBtn').disabled=!(coords&&photoData);}
-$('checkinBtn').onclick=async()=>{try{const d=await api('/api/checkin',{method:'POST',body:JSON.stringify({shift:$('shift').value,lat:coords.latitude,lng:coords.longitude,photo:photoData})});showMsg($('checkMsg'),'تم التحضير'+(d.late_minutes?' — تأخير '+d.late_minutes+' دقيقة بعد السماح':' — بدون تأخير'),true);}catch(e){showMsg($('checkMsg'),e.message,false);}};
+$('checkinBtn').onclick=async()=>{try{const d=await api('/api/checkin',{method:'POST',body:JSON.stringify({shift:$('shift').value,lat:coords.latitude,lng:coords.longitude,photo:photoData})});showMsg($('checkMsg'),'تم التحضير'+(d.late_minutes?' — تأخير '+d.late_minutes+' دقيقة بعد السماح':' — بدون تأخير'),true);loadMyRecords();}catch(e){showMsg($('checkMsg'),e.message,false);}};
 // admin: login via the mobile field on the registration card (password instead of mobile)
 const fmt=d=>d?new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(d))+' م':'—';
+async function loadMyRecords(){try{const {records}=await api('/api/my-records');$('myRecords').innerHTML=records.length?'<table><tr><th>الصورة</th><th>الشفت</th><th>التحضير</th><th>الخروج</th><th>تأخير</th></tr>'+records.map(r=>`<tr><td>${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}</td><td>${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}</td><td>${fmt(r.checked_at)}</td><td>${r.ended_at?fmt(r.ended_at):'جارٍ'}</td><td>${r.late_minutes} د</td></tr>`).join('')+'</table>':'ما عندك تحضيرات بعد.';}catch(e){$('myRecords').textContent='ما قدرنا نجيب تحضيراتك.';}}
 async function loadAdmin(){
   const s=await api('/api/admin/settings');$('shopLat').value=s.shopLat;$('shopLng').value=s.shopLng;$('radius').value=s.radiusMeters;
   const {employees}=await api('/api/admin/employees');
