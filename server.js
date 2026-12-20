@@ -164,6 +164,94 @@ function readBody(req) {
 }
 const normalizeMobile = m => String(m || '').replace(/[\s-]/g, '').replace(/^\+966/, '0').replace(/^966/, '0');
 
+// ---------- private export endpoint (for the daily Drive update task) ----------
+// Protected by a dedicated EXPORT_TOKEN env var, separate from the admin
+// password. The token is accepted ONLY via the x-export-token header
+// (never the query string, so it cannot leak into URLs/logs) and compared
+// timing-safe over SHA-256 hashes of both sides.
+function exportTokenStatus(req) {
+  const expected = process.env.EXPORT_TOKEN || '';
+  if (!expected) return 'not-configured';
+  const provided = req.headers['x-export-token'];
+  if (typeof provided !== 'string' || !provided) return 'unauthorized';
+  const a = crypto.createHash('sha256').update(provided).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b) ? 'ok' : 'unauthorized';
+}
+
+// Build the .xlsx attendance workbook for a Gregorian month (YYYY-MM) or all records.
+async function buildAttendanceExport(opts) {
+  const { month = '', date = '' } = typeof opts === 'string' ? { month: opts } : (opts || {});
+  const riyadhDate = c => new Date(new Date(c.checked_at).getTime() + 3 * 3600e3).toISOString().slice(0, 10);
+  let rows = (await listCheckins()).filter(c => !c.is_test);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) rows = rows.filter(c => riyadhDate(c) === date);
+  else if (/^\d{4}-\d{2}$/.test(month)) rows = rows.filter(c => riyadhDate(c).slice(0, 7) === month);
+  const period = /^\d{4}-\d{2}-\d{2}$/.test(date) ? `يوم ${date} (ميلادي)`
+    : /^\d{4}-\d{2}$/.test(month) ? `شهر ${month} (ميلادي)` : 'كل السجلات (ميلادي)';
+  const dur = m => m == null ? 'جارٍ' : `${Math.floor(m / 60)} س ${m % 60} د`;
+  const detail = {
+    name: 'التحضير',
+    title: 'تحضير الموظفين — UP | فرع الرصيفة',
+    subtitle: `${period} — إجمالي التحضيرات: ${rows.length}`,
+    headers: [
+      { label: '#', width: 6 }, { label: 'الموظف', width: 24 }, { label: 'الجوال', width: 16 },
+      { label: 'الشفت', width: 16 }, { label: 'التاريخ (ميلادي)', width: 16 },
+      { label: 'وقت التحضير', width: 14 }, { label: 'التأخير (دقيقة)', width: 15 },
+      { label: 'الحالة', width: 14 }, { label: 'انتهى عند قدوم التالي (ميلادي)', width: 22 },
+      { label: 'مدة الدوام', width: 14 }, { label: 'المسافة عن المحل (متر)', width: 19 },
+      { label: 'صورة التحضير', width: 14 },
+    ],
+    rows: rows.map((c, i) => [
+      { v: i + 1, kind: 'num' },
+      { v: c.employee_name, kind: 'text' },
+      { v: c.mobile, kind: 'center' },
+      { v: SHIFTS[c.shift].label, kind: 'center' },
+      { v: c.checked_at, kind: 'date' },
+      { v: c.checked_at, kind: 'time' },
+      { v: c.late_minutes || 0, kind: c.late_minutes > 0 ? 'late' : 'num' },
+      { v: c.late_minutes > 0 ? 'متأخر' : 'في الوقت', kind: c.late_minutes > 0 ? 'late' : 'ok' },
+      { v: c.ended_at || 'جارٍ', kind: c.ended_at ? 'datetime' : 'center' },
+      { v: dur(c.duration_minutes), kind: 'center' },
+      { v: c.distance_m, kind: 'num' },
+      { v: c.photo_data ? 'موجودة' : 'لا توجد', kind: 'center' },
+    ]),
+  };
+  const byEmp = new Map();
+  for (const c of rows) {
+    const k = c.mobile || c.employee_name;
+    if (!byEmp.has(k)) byEmp.set(k, { name: c.employee_name, mobile: c.mobile, count: 0, lateCount: 0, lateTotal: 0, durationTotal: 0 });
+    const s = byEmp.get(k);
+    s.count++; if (c.late_minutes > 0) s.lateCount++;
+    s.lateTotal += c.late_minutes || 0; s.durationTotal += c.duration_minutes || 0;
+  }
+  const summary = {
+    name: 'ملخص الموظفين',
+    title: 'ملخص الموظفين — UP | فرع الرصيفة',
+    subtitle: period,
+    headers: [
+      { label: '#', width: 6 }, { label: 'الموظف', width: 24 }, { label: 'الجوال', width: 16 },
+      { label: 'عدد التحضيرات', width: 16 }, { label: 'مرات التأخير', width: 15 },
+      { label: 'مجموع دقائق التأخير', width: 20 }, { label: 'متوسط التأخير (دقيقة)', width: 20 },
+      { label: 'مجموع مدة الدوام', width: 18 },
+    ],
+    rows: [...byEmp.values()].sort((a, b) => a.name.localeCompare(b.name, 'ar')).map((s, i) => [
+      { v: i + 1, kind: 'num' },
+      { v: s.name, kind: 'text' },
+      { v: s.mobile, kind: 'center' },
+      { v: s.count, kind: 'num' },
+      { v: s.lateCount, kind: s.lateCount > 0 ? 'late' : 'num' },
+      { v: s.lateTotal, kind: s.lateTotal > 0 ? 'late' : 'num' },
+      { v: s.count ? Math.round((s.lateTotal / s.count) * 10) / 10 : 0, kind: 'num' },
+      { v: dur(s.durationTotal), kind: 'center' },
+    ]),
+  };
+  return {
+    buf: buildWorkbook([detail, summary]),
+    filename: `attendance-${/^\d{4}-\d{2}-\d{2}$/.test(date) ? date : /^\d{4}-\d{2}$/.test(month) ? month : 'all'}.xlsx`,
+    period, count: rows.length,
+  };
+}
+
 async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
@@ -209,6 +297,14 @@ async function handler(req, res) {
       const row = await addCheckin({ employee_id: emp.id, shift, lat, lng, distance_m: distance, late_minutes: late, photo_data: photo, is_test: false });
       return send(res, 200, { ok: true, checked_at: row.checked_at, late_minutes: late, distance, is_test: false });
     }
+    if (p === '/api/export.xlsx' && req.method === 'GET') {
+      const status = exportTokenStatus(req);
+      if (status === 'not-configured') return send(res, 503, { error: 'التصدير غير مهيأ' });
+      if (status !== 'ok') return send(res, 401, { error: 'غير مصرّح' });
+      const { buf, filename } = await buildAttendanceExport(url.searchParams.get('month') || '');
+      return send(res, 200, buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        { 'Content-Disposition': `attachment; filename="${filename}"`, 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+    }
     // ----- admin -----
     if (p === '/api/admin/login' && req.method === 'POST') {
       if (!ADMIN_PASSWORD) return send(res, 503, { error: 'كلمة سر المدير غير مضبوطة (ADMIN_PASSWORD)' });
@@ -241,71 +337,9 @@ async function handler(req, res) {
         delete s.testMode; await setSettings(s); return send(res, 200, s);
       }
       if (p === '/api/admin/export.xlsx' && req.method === 'GET') {
-        const month = url.searchParams.get('month') || ''; // YYYY-MM Gregorian, Riyadh time
-        let rows = (await listCheckins()).filter(c => !c.is_test);
-        if (/^\d{4}-\d{2}$/.test(month)) rows = rows.filter(c => new Date(new Date(c.checked_at).getTime() + 3 * 3600e3).toISOString().slice(0, 7) === month);
-        const period = /^\d{4}-\d{2}$/.test(month) ? `شهر ${month} (ميلادي)` : 'كل السجلات (ميلادي)';
-        const dur = m => m == null ? 'جارٍ' : `${Math.floor(m / 60)} س ${m % 60} د`;
-        const detail = {
-          name: 'التحضير',
-          title: 'تحضير الموظفين — UP | فرع الرصيفة',
-          subtitle: `${period} — إجمالي التحضيرات: ${rows.length}`,
-          headers: [
-            { label: '#', width: 6 }, { label: 'الموظف', width: 24 }, { label: 'الجوال', width: 16 },
-            { label: 'الشفت', width: 16 }, { label: 'التاريخ (ميلادي)', width: 16 },
-            { label: 'وقت التحضير', width: 14 }, { label: 'التأخير (دقيقة)', width: 15 },
-            { label: 'الحالة', width: 14 }, { label: 'انتهى عند قدوم التالي (ميلادي)', width: 22 },
-            { label: 'مدة الدوام', width: 14 }, { label: 'المسافة عن المحل (متر)', width: 19 },
-            { label: 'صورة التحضير', width: 14 },
-          ],
-          rows: rows.map((c, i) => [
-            { v: i + 1, kind: 'num' },
-            { v: c.employee_name, kind: 'text' },
-            { v: c.mobile, kind: 'center' },
-            { v: SHIFTS[c.shift].label, kind: 'center' },
-            { v: c.checked_at, kind: 'date' },
-            { v: c.checked_at, kind: 'time' },
-            { v: c.late_minutes || 0, kind: c.late_minutes > 0 ? 'late' : 'num' },
-            { v: c.late_minutes > 0 ? 'متأخر' : 'في الوقت', kind: c.late_minutes > 0 ? 'late' : 'ok' },
-            { v: c.ended_at || 'جارٍ', kind: c.ended_at ? 'datetime' : 'center' },
-            { v: dur(c.duration_minutes), kind: 'center' },
-            { v: c.distance_m, kind: 'num' },
-            { v: c.photo_data ? 'موجودة' : 'لا توجد', kind: 'center' },
-          ]),
-        };
-        // summary per employee
-        const byEmp = new Map();
-        for (const c of rows) {
-          const k = c.mobile || c.employee_name;
-          if (!byEmp.has(k)) byEmp.set(k, { name: c.employee_name, mobile: c.mobile, count: 0, lateCount: 0, lateTotal: 0, durationTotal: 0 });
-          const s = byEmp.get(k);
-          s.count++; if (c.late_minutes > 0) s.lateCount++;
-          s.lateTotal += c.late_minutes || 0; s.durationTotal += c.duration_minutes || 0;
-        }
-        const summary = {
-          name: 'ملخص الموظفين',
-          title: 'ملخص الموظفين — UP | فرع الرصيفة',
-          subtitle: period,
-          headers: [
-            { label: '#', width: 6 }, { label: 'الموظف', width: 24 }, { label: 'الجوال', width: 16 },
-            { label: 'عدد التحضيرات', width: 16 }, { label: 'مرات التأخير', width: 15 },
-            { label: 'مجموع دقائق التأخير', width: 20 }, { label: 'متوسط التأخير (دقيقة)', width: 20 },
-            { label: 'مجموع مدة الدوام', width: 18 },
-          ],
-          rows: [...byEmp.values()].sort((a, b) => a.name.localeCompare(b.name, 'ar')).map((s, i) => [
-            { v: i + 1, kind: 'num' },
-            { v: s.name, kind: 'text' },
-            { v: s.mobile, kind: 'center' },
-            { v: s.count, kind: 'num' },
-            { v: s.lateCount, kind: s.lateCount > 0 ? 'late' : 'num' },
-            { v: s.lateTotal, kind: s.lateTotal > 0 ? 'late' : 'num' },
-            { v: s.count ? Math.round((s.lateTotal / s.count) * 10) / 10 : 0, kind: 'num' },
-            { v: dur(s.durationTotal), kind: 'center' },
-          ]),
-        };
-        const buf = buildWorkbook([detail, summary]);
+        const { buf, filename } = await buildAttendanceExport(url.searchParams.get('month') || '');
         return send(res, 200, buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          { 'Content-Disposition': `attachment; filename="attendance-${month || 'all'}.xlsx"`, 'Content-Length': buf.length });
+          { 'Content-Disposition': `attachment; filename="${filename}"`, 'Content-Length': buf.length });
       }
     }
     // static
@@ -321,5 +355,5 @@ async function handler(req, res) {
 }
 
 initDb().then(() => {
-  http.createServer(handler).listen(PORT, () => console.log(`attendance-app on :${PORT} db=${pool ? 'postgres' : 'json-file'} admin=${ADMIN_PASSWORD ? 'set' : 'NOT SET'}`));
+  http.createServer(handler).listen(PORT, () => console.log(`attendance-app on :${PORT} db=${pool ? 'postgres' : 'json-file'} admin=${ADMIN_PASSWORD ? 'set' : 'NOT SET'} export=${process.env.EXPORT_TOKEN ? 'set' : 'NOT SET'}`));
 }).catch(e => { console.error('DB init failed', e); process.exit(1); });
