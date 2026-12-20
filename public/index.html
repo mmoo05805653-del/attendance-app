@@ -58,7 +58,6 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
 
   <section class="card hidden" id="checkinCard">
     <h2>أهلًا <span id="empName"></span></h2>
-    <button class="ghost" id="logoutBtn">تسجيل خروج</button>
     <label>الشفت</label>
     <select id="shift">
       <option value="morning">شفت الصباح (5 فجرًا – 2 ظهرًا)</option>
@@ -72,6 +71,7 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
     <div class="sub" id="locStatus">الموقع مطلوب، والتحضير ما يفتح إلا داخل نطاق المحل.</div>
     <button id="checkinBtn" disabled>تحضير دخول</button>
     <div class="msg" id="checkMsg"></div>
+    <div style="text-align:center;margin-top:26px"><a href="#" id="logoutBtn" style="color:#e5484d;font-size:13px;text-decoration:none">تسجيل خروج</a></div>
   </section>
 
   <section class="card hidden" id="adminCard">
@@ -89,7 +89,6 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
         <button id="saveSettingsBtn">حفظ الموقع والنطاق</button>
         <h3>الموظفون</h3><div id="employees"></div>
         <h3>السجلات</h3><div id="records" style="overflow-x:auto"></div>
-        <button class="ghost" id="clearRecordsBtn">حذف كل التحضيرات</button>
       </div>
   </section>
 </main>
@@ -108,7 +107,7 @@ async function init(){
 }
 init();
 function logout(){token='';localStorage.removeItem('deviceToken');document.cookie='admin=; Path=/; Max-Age=0';location.reload();}
-$('logoutBtn').onclick=logout;
+$('logoutBtn').onclick=e=>{e.preventDefault();logout();};
 $('adminLogoutBtn').onclick=logout;
 $('registerBtn').onclick=async()=>{
   const v=$('regMobile').value.trim();
@@ -143,7 +142,6 @@ window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' و
 $('exportBtn').onclick=()=>{location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
 $('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
 $('saveSettingsBtn').onclick=async()=>{await api('/api/admin/settings',{method:'PUT',body:JSON.stringify({shopLat:Number($('shopLat').value),shopLng:Number($('shopLng').value),radiusMeters:Number($('radius').value)})});alert('تم الحفظ');};
-$('clearRecordsBtn').onclick=async()=>{if(!confirm('حذف كل التحضيرات نهائيًا؟'))return;const d=await api('/api/admin/records',{method:'DELETE'});alert('تم حذف '+d.deleted+' تحضير');loadAdmin();};
 </script>
 </body>
 </html>
