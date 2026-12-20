@@ -276,7 +276,7 @@ async function handler(req, res) {
   try {
     if (p === '/api/config' && req.method === 'GET') {
       const s = await getSettings();
-      return send(res, 200, { shifts: SHIFTS, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, adminConfigured: !!ADMIN_PASSWORD });
+      return send(res, 200, { shifts: SHIFTS, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, shopLat: s.shopLat, shopLng: s.shopLng, adminConfigured: !!ADMIN_PASSWORD });
     }
     if (p === '/api/register' && req.method === 'POST') {
       const { name, mobile } = await readBody(req);
