@@ -113,8 +113,12 @@ async function listCheckins() {
     const shiftEnd = new Date(start.getTime() + SHIFTS[c.shift].hours * 3600e3);
     const out = c.checked_out_at ? new Date(c.checked_out_at) : null;
     const durationMinutes = out ? Math.max(0, Math.round((Math.min(out, shiftEnd) - start) / 60000)) : null;
+    const checkoutOpensAt = new Date(shiftEnd.getTime() - 10 * 60000);
     return { ...c, duration_minutes: durationMinutes, ended_at: out ? out.toISOString() : null,
-      next_arrived: !!next, next_arrived_at: next ? new Date(next.checked_at).toISOString() : null };
+      arrival_delta: arrivalDelta(c.shift, c.checked_at),
+      next_arrived: !!next, next_arrived_at: next ? new Date(next.checked_at).toISOString() : null,
+      checkout_opens_at: checkoutOpensAt.toISOString(),
+      can_checkout: !!next && Date.now() >= checkoutOpensAt.getTime() };
   });
 }
 
@@ -137,6 +141,17 @@ function lateMinutes(shiftKey, now = new Date()) {
   }
   const afterStart = Math.floor((now.getTime() - best) / 60000);
   return Math.max(0, afterStart - GRACE_MINUTES);
+}
+function arrivalDelta(shiftKey, at) {
+  const now = new Date(at);
+  const [h, m] = SHIFTS[shiftKey].start.split(':').map(Number);
+  const riyadh = new Date(now.getTime() + 3 * 3600e3);
+  let best = null;
+  for (const dayOffset of [-1, 0, 1]) {
+    const cand = Date.UTC(riyadh.getUTCFullYear(), riyadh.getUTCMonth(), riyadh.getUTCDate() + dayOffset, h, m) - 3 * 3600e3;
+    if (cand <= now.getTime() + 2 * 3600e3 && (!best || cand > best)) best = cand;
+  }
+  return Math.floor((now.getTime() - best) / 60000); // negative = early, positive = after start
 }
 function adminToken() {
   const exp = Date.now() + 12 * 3600e3;
@@ -287,7 +302,7 @@ async function handler(req, res) {
       if (!emp) return send(res, 401, { error: 'غير مسجل' });
       const rows = await listCheckins();
       const mine = rows.filter(r => r.employee_id === emp.id && !r.is_test).reverse();
-      return send(res, 200, { records: mine.map(r => ({ id: r.id, shift: r.shift, checked_at: r.checked_at, ended_at: r.ended_at, checked_out_at: r.checked_out_at || null, next_arrived: r.next_arrived, late_minutes: r.late_minutes, duration_minutes: r.duration_minutes, photo_data: r.photo_data })) });
+      return send(res, 200, { records: mine.map(r => ({ id: r.id, shift: r.shift, checked_at: r.checked_at, ended_at: r.ended_at, checked_out_at: r.checked_out_at || null, next_arrived: r.next_arrived, can_checkout: r.can_checkout, checkout_opens_at: r.checkout_opens_at, late_minutes: r.late_minutes, arrival_delta: r.arrival_delta, duration_minutes: r.duration_minutes, photo_data: r.photo_data })) });
     }
     if (p === '/api/checkin' && req.method === 'POST') {
       const token = (req.headers.authorization || '').replace('Bearer ', '');
@@ -320,7 +335,8 @@ async function handler(req, res) {
       const rows = await listCheckins();
       const open = rows.filter(r => r.employee_id === emp.id && !r.is_test && !r.checked_out_at).pop();
       if (!open) return send(res, 400, { error: 'ما عندك تحضير دخول مفتوح' });
-      if (!open.next_arrived) return send(res, 403, { error: 'ما تقدر تخرج إلا بعد ما يجي الموظف التالي ويحضّر' });
+      if (!open.next_arrived) return send(res, 403, { error: 'ما تقدر تخرج إلا بوجود موظف ثاني حضّر دخوله' });
+      if (Date.now() < new Date(open.checkout_opens_at).getTime()) return send(res, 403, { error: 'ما تقدر تخرج إلا قبل نهاية دوامك بـ10 دقائق' });
       const nowIso = new Date().toISOString();
       if (!pool) { const db = loadJson(); const c = db.checkins.find(x => x.id === open.id); c.checked_out_at = nowIso; c.checkout_photo = photo; saveJson(); }
       else await pool.query('UPDATE checkins SET checked_out_at=now(), checkout_photo=$1 WHERE id=$2', [photo, open.id]);
