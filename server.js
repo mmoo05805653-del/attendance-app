@@ -312,7 +312,7 @@ async function handler(req, res) {
     const file = p === '/' ? 'index.html' : p.slice(1);
     const full = path.join(PUBLIC_DIR, file);
     if (!full.startsWith(PUBLIC_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) return send(res, 404, { error: 'not found' });
-    const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png' };
+    const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
     return send(res, 200, fs.readFileSync(full), types[path.extname(full)] || 'application/octet-stream');
   } catch (e) {
     console.error(e);
