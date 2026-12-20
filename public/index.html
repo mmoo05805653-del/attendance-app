@@ -73,15 +73,8 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
     <div class="msg" id="checkMsg"></div>
   </section>
 
-  <section class="card">
-    <button class="ghost" id="adminToggle">دخول المدير</button>
-    <div id="adminArea" class="hidden">
-      <div id="adminLogin">
-        <label>كلمة سر المدير</label><input id="adminPassword" type="password">
-        <button id="adminLoginBtn">دخول</button>
-        <div class="msg" id="adminMsg"></div>
-      </div>
-      <div id="adminPanel" class="hidden">
+  <section class="card hidden" id="adminCard">
+      <div id="adminPanel">
         <h2>الإدارة والسجلات</h2>
         <div id="summary" class="sub"></div>
         <div class="row">
@@ -95,7 +88,6 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
         <h3>الموظفون</h3><div id="employees"></div>
         <h3>السجلات</h3><div id="records" style="overflow-x:auto"></div>
       </div>
-    </div>
   </section>
 </main>
 <div id="lightbox" onclick="this.style.display='none'"><img id="lightboxImg" alt="صورة التحضير"><div class="cap" id="lightboxCap"></div></div>
@@ -112,15 +104,21 @@ async function init(){
   if(token){try{const d=await api('/api/me');$('empName').textContent=d.employee.name;$('registerCard').classList.add('hidden');$('checkinCard').classList.remove('hidden');}catch(e){token='';localStorage.removeItem('deviceToken');}}
 }
 init();
-$('registerBtn').onclick=async()=>{try{const d=await api('/api/register',{method:'POST',body:JSON.stringify({name:$('regName').value,mobile:$('regMobile').value})});token=d.token;localStorage.setItem('deviceToken',token);showMsg($('regMsg'),'تم التسجيل وحفظ الجهاز',true);init();}catch(e){showMsg($('regMsg'),e.message,false);}};
+$('registerBtn').onclick=async()=>{
+  const v=$('regMobile').value.trim();
+  if(!/^05\d{8}$/.test(v.replace(/[\s-]/g,''))){
+    try{await api('/api/admin/login',{method:'POST',body:JSON.stringify({password:v})});
+      $('registerCard').classList.add('hidden');$('adminCard').classList.remove('hidden');loadAdmin();return;
+    }catch(e){showMsg($('regMsg'),'رقم الجوال غير صحيح',false);return;}
+  }
+  try{const d=await api('/api/register',{method:'POST',body:JSON.stringify({name:$('regName').value,mobile:v})});token=d.token;localStorage.setItem('deviceToken',token);showMsg($('regMsg'),'تم التسجيل وحفظ الجهاز',true);init();}catch(e){showMsg($('regMsg'),e.message,false);}
+};
 $('photo').onchange=()=>{const f=$('photo').files[0];if(!f)return;const img=new Image();img.onload=()=>{const scale=Math.min(1,1024/img.width);const cv=document.createElement('canvas');cv.width=img.width*scale;cv.height=img.height*scale;cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);photoData=cv.toDataURL('image/jpeg',0.75);$('photoPreview').src=photoData;$('photoPreview').style.display='block';updateBtn();};img.src=URL.createObjectURL(f);};
 function getLocation(){return new Promise((res,rej)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>res(p.coords),rej,{enableHighAccuracy:true,timeout:15000}):rej(new Error('الموقع غير مدعوم')));}
 $('locBtn').onclick=async()=>{try{coords=await getLocation();$('locStatus').textContent='تم تحديد الموقع بدقة تقريبية '+Math.round(coords.accuracy)+' متر';updateBtn();}catch(e){$('locStatus').textContent='تعذّر تحديد الموقع، اسمح بالموقع وحاول مرة أخرى';}};
 function updateBtn(){$('checkinBtn').disabled=!(coords&&photoData);}
 $('checkinBtn').onclick=async()=>{try{const d=await api('/api/checkin',{method:'POST',body:JSON.stringify({shift:$('shift').value,lat:coords.latitude,lng:coords.longitude,photo:photoData})});showMsg($('checkMsg'),'تم التحضير'+(d.late_minutes?' — تأخير '+d.late_minutes+' دقيقة بعد السماح':' — بدون تأخير'),true);}catch(e){showMsg($('checkMsg'),e.message,false);}};
-// admin
-$('adminToggle').onclick=()=>$('adminArea').classList.toggle('hidden');
-$('adminLoginBtn').onclick=async()=>{try{await api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('adminPassword').value})});$('adminLogin').classList.add('hidden');$('adminPanel').classList.remove('hidden');loadAdmin();}catch(e){showMsg($('adminMsg'),e.message,false);}};
+// admin: login via the mobile field on the registration card (password instead of mobile)
 const fmt=d=>d?new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(d))+' م':'—';
 async function loadAdmin(){
   const s=await api('/api/admin/settings');$('shopLat').value=s.shopLat;$('shopLng').value=s.shopLng;$('radius').value=s.radiusMeters;
