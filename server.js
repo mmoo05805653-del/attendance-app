@@ -265,10 +265,9 @@ async function handler(req, res) {
       const mob = normalizeMobile(mobile);
       if (!name || !/^05\d{8}$/.test(mob)) return send(res, 400, { error: 'أدخل الاسم ورقم جوال صحيح يبدأ بـ 05' });
       const existing = await findEmployeeByMobile(mob);
-      if (existing && existing.device_token_hash) return send(res, 409, { error: 'هذا الرقم مسجل على جهاز آخر. اطلب من المدير فصل الجهاز أولًا.' });
       const token = crypto.randomBytes(32).toString('hex');
       let emp;
-      if (existing) { // unlinked by admin: rebind this device
+      if (existing) { // same employee: rebind to this browser/app
         if (!pool) { existing.device_token_hash = sha256(token); existing.name = name; saveJson(); emp = existing; }
         else emp = (await pool.query('UPDATE employees SET device_token_hash=$1,name=$2 WHERE id=$3 RETURNING *', [sha256(token), name, existing.id])).rows[0];
       } else emp = await createEmployee(String(name).trim(), mob, sha256(token));
