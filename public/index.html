@@ -60,8 +60,8 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
     <h2>أهلًا <span id="empName"></span></h2>
     <label>الشفت</label>
     <select id="shift">
-      <option value="morning">شفت الصباح (5 فجرًا – 2 ظهرًا)</option>
-      <option value="evening">شفت المساء (1 ظهرًا – 10 ليلًا)</option>
+      <option value="morning">شفت الصباح (5 فجرًا – 2 ظهرًا، الجمعة إجازة)</option>
+      <option value="evening">شفت المساء (1 ظهرًا – 10 ليلًا، الجمعة 12:50 ظهرًا – 9:50 ليلًا)</option>
       <option value="night">شفت الليل (9 ليلًا – 6 فجرًا)</option>
     </select>
     <button class="ghost" id="locBtn">تحديث موقعي</button>
@@ -143,11 +143,12 @@ async function loadAdmin(){
   const real=records.filter(r=>!r.is_test);
   const lateTotal=real.reduce((a,r)=>a+(r.late_minutes||0),0);
   $('summary').textContent=`إجمالي التحضيرات: ${real.length} — مجموع دقائق التأخير: ${lateTotal}`;
-  $('records').innerHTML='<table><tr><th>الصورة</th><th>الموظف</th><th>الشفت</th><th>الوقت</th><th>الحضور</th><th>المدة</th><th></th></tr>'+records.map(r=>`<tr><td>${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}</td><td>${r.employee_name}<br>${r.mobile}</td><td>${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}</td><td>${fmt(r.checked_at)}</td><td>${arrivalCell(r)}</td><td>${r.duration_minutes==null?'جارٍ':r.duration_minutes+' د'}</td><td><button class="ghost" onclick="delRecord(${r.id})">حذف</button></td></tr>`).join('')+'</table>';
+  $('records').innerHTML='<table><tr><th>الصورة</th><th>الموظف</th><th>الشفت</th><th>الوقت</th><th>الحضور</th><th>المدة</th><th></th></tr>'+records.map(r=>`<tr><td>${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}</td><td>${r.employee_name}<br>${r.mobile}</td><td>${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}</td><td>${fmt(r.checked_at)}</td><td>${arrivalCell(r)}</td><td>${r.duration_minutes==null?'جارٍ':r.duration_minutes+' د'}</td><td>${r.checked_out_at?'خرج '+fmt(r.checked_out_at):`<button class="ghost" onclick="adminCheckout(${r.id})">تسجيل خروج</button>`} <button class="ghost" onclick="delRecord(${r.id})">حذف</button></td></tr>`).join('')+'</table>';
 }
 window.showPhoto=img=>{$('lightboxImg').src=img.src;$('lightboxCap').textContent='صورة التحضير — اضغط للإغلاق';$('lightbox').style.display='flex';};
 window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.stringify({id})});loadAdmin();};
 window.delRecord=async id=>{if(!confirm('حذف هذا التحضير وصورته؟'))return;await api('/api/admin/record?id='+id,{method:'DELETE'});loadAdmin();};
+window.adminCheckout=async id=>{if(!confirm('تسجيل خروج هذا الموظف من حساب المدير؟'))return;try{await api('/api/admin/checkout',{method:'POST',body:JSON.stringify({id})});loadAdmin();}catch(e){alert(e.message);}};
 window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' وكل تحضيراته نهائيًا؟'))return;await api('/api/admin/employee?id='+id,{method:'DELETE'});loadAdmin();};
 $('exportBtn').onclick=()=>{location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
 $('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
