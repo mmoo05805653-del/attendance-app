@@ -279,6 +279,14 @@ async function handler(req, res) {
       if (!emp) return send(res, 401, { error: 'غير مسجل' });
       return send(res, 200, { employee: { id: emp.id, name: emp.name, mobile: emp.mobile } });
     }
+    if (p === '/api/my-records' && req.method === 'GET') {
+      const token = (req.headers.authorization || '').replace('Bearer ', '');
+      const emp = token && await findEmployeeByTokenHash(sha256(token));
+      if (!emp) return send(res, 401, { error: 'غير مسجل' });
+      const rows = await listCheckins();
+      const mine = rows.filter(r => r.employee_id === emp.id && !r.is_test).reverse();
+      return send(res, 200, { records: mine.map(r => ({ id: r.id, shift: r.shift, checked_at: r.checked_at, ended_at: r.ended_at, late_minutes: r.late_minutes, duration_minutes: r.duration_minutes, photo_data: r.photo_data })) });
+    }
     if (p === '/api/checkin' && req.method === 'POST') {
       const token = (req.headers.authorization || '').replace('Bearer ', '');
       const emp = token && await findEmployeeByTokenHash(sha256(token));
