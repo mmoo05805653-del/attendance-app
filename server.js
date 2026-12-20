@@ -320,6 +320,12 @@ async function handler(req, res) {
         const rows = await listCheckins();
         return send(res, 200, { records: rows.reverse() });
       }
+      if (p === '/api/admin/records' && req.method === 'DELETE') {
+        let deleted = 0;
+        if (!pool) { const db = loadJson(); deleted = db.checkins.length; db.checkins = []; saveJson(); }
+        else { const r = await pool.query('DELETE FROM checkins'); deleted = r.rowCount; }
+        return send(res, 200, { ok: true, deleted });
+      }
       if (p === '/api/admin/employees' && req.method === 'GET') {
         const emps = await listEmployees();
         return send(res, 200, { employees: emps.map(e => ({ id: e.id, name: e.name, mobile: e.mobile, linked: !!e.device_token_hash, created_at: e.created_at })) });
