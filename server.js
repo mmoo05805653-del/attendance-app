@@ -46,6 +46,8 @@ async function initDb() {
     lat DOUBLE PRECISION, lng DOUBLE PRECISION, distance_m DOUBLE PRECISION,
     late_minutes INT DEFAULT 0, photo_data TEXT, is_test BOOLEAN DEFAULT false)`);
   await pool.query(`CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value JSONB)`);
+  await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ`);
+  await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checkout_photo TEXT`);
 }
 async function getSettings() {
   if (!pool) return { ...DEFAULT_SETTINGS, ...loadJson().settings };
@@ -105,14 +107,14 @@ async function listCheckins() {
       JOIN employees e ON e.id=c.employee_id ORDER BY c.checked_at`)).rows;
   }
   rows.sort((a, b) => new Date(a.checked_at) - new Date(b.checked_at));
-  // duration stops when next employee checks in (legacy test records kept separate)
   return rows.map((c, i) => {
-    const next = rows.slice(i + 1).find(x => !!x.is_test === !!c.is_test);
+    const next = rows.slice(i + 1).find(x => !!x.is_test === !!c.is_test && x.employee_id !== c.employee_id);
     const start = new Date(c.checked_at);
     const shiftEnd = new Date(start.getTime() + SHIFTS[c.shift].hours * 3600e3);
-    const end = next ? new Date(next.checked_at) : null;
-    const durationMinutes = end ? Math.max(0, Math.round((Math.min(end, shiftEnd) - start) / 60000)) : null;
-    return { ...c, duration_minutes: durationMinutes, ended_at: end ? end.toISOString() : null };
+    const out = c.checked_out_at ? new Date(c.checked_out_at) : null;
+    const durationMinutes = out ? Math.max(0, Math.round((Math.min(out, shiftEnd) - start) / 60000)) : null;
+    return { ...c, duration_minutes: durationMinutes, ended_at: out ? out.toISOString() : null,
+      next_arrived: !!next, next_arrived_at: next ? new Date(next.checked_at).toISOString() : null };
   });
 }
 
@@ -285,7 +287,7 @@ async function handler(req, res) {
       if (!emp) return send(res, 401, { error: 'غير مسجل' });
       const rows = await listCheckins();
       const mine = rows.filter(r => r.employee_id === emp.id && !r.is_test).reverse();
-      return send(res, 200, { records: mine.map(r => ({ id: r.id, shift: r.shift, checked_at: r.checked_at, ended_at: r.ended_at, late_minutes: r.late_minutes, duration_minutes: r.duration_minutes, photo_data: r.photo_data })) });
+      return send(res, 200, { records: mine.map(r => ({ id: r.id, shift: r.shift, checked_at: r.checked_at, ended_at: r.ended_at, checked_out_at: r.checked_out_at || null, next_arrived: r.next_arrived, late_minutes: r.late_minutes, duration_minutes: r.duration_minutes, photo_data: r.photo_data })) });
     }
     if (p === '/api/checkin' && req.method === 'POST') {
       const token = (req.headers.authorization || '').replace('Bearer ', '');
@@ -303,6 +305,26 @@ async function handler(req, res) {
       const late = lateMinutes(shift);
       const row = await addCheckin({ employee_id: emp.id, shift, lat, lng, distance_m: distance, late_minutes: late, photo_data: photo, is_test: false });
       return send(res, 200, { ok: true, checked_at: row.checked_at, late_minutes: late, distance, is_test: false });
+    }
+    if (p === '/api/checkout' && req.method === 'POST') {
+      const token = (req.headers.authorization || '').replace('Bearer ', '');
+      const emp = token && await findEmployeeByTokenHash(sha256(token));
+      if (!emp) return send(res, 401, { error: 'سجّل أولًا من هذا الجهاز' });
+      const { lat, lng, photo } = await readBody(req);
+      if (typeof lat !== 'number' || typeof lng !== 'number') return send(res, 400, { error: 'الموقع مطلوب للخروج' });
+      if (!photo || !String(photo).startsWith('data:image/')) return send(res, 400, { error: 'صورة المحل مطلوبة للخروج' });
+      if (String(photo).length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'الصورة كبيرة جدًا' });
+      const s = await getSettings();
+      const distance = Math.round(haversine(lat, lng, s.shopLat, s.shopLng));
+      if (distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
+      const rows = await listCheckins();
+      const open = rows.filter(r => r.employee_id === emp.id && !r.is_test && !r.checked_out_at).pop();
+      if (!open) return send(res, 400, { error: 'ما عندك تحضير دخول مفتوح' });
+      if (!open.next_arrived) return send(res, 403, { error: 'ما تقدر تخرج إلا بعد ما يجي الموظف التالي ويحضّر' });
+      const nowIso = new Date().toISOString();
+      if (!pool) { const db = loadJson(); const c = db.checkins.find(x => x.id === open.id); c.checked_out_at = nowIso; c.checkout_photo = photo; saveJson(); }
+      else await pool.query('UPDATE checkins SET checked_out_at=now(), checkout_photo=$1 WHERE id=$2', [photo, open.id]);
+      return send(res, 200, { ok: true, checked_out_at: nowIso });
     }
     if (p === '/api/export.xlsx' && req.method === 'GET') {
       const status = exportTokenStatus(req);
