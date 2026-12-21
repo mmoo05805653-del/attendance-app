@@ -31,7 +31,9 @@ button.mini{width:auto;height:34px;padding:0 14px;margin-top:0;font-size:14px;bo
 .detail.open{display:block}
 .emp-row,.rec-row{border-bottom:1px solid rgba(237,188,120,.25);padding:10px 0}
 .emp-head,.rec-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.grid4{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid4{display:grid;grid-template-columns:1fr 1fr;gap:8px;overflow:hidden}
+.grid4>div{min-width:0}
+.grid4 input[type=datetime-local]{font-size:12px;padding:8px 4px}
 .grid4 label{margin:6px 0 4px;font-size:13px}
 .grid4 select,.grid4 input{padding:8px;font-size:14px}
 .msg{margin-top:12px;padding:10px;border-radius:10px;display:none}
@@ -150,7 +152,7 @@ async function init(){
   if(token){try{const d=await api('/api/me');$('empName').textContent=d.employee.name;$('registerCard').classList.add('hidden');$('checkinCard').classList.remove('hidden');loadMyRecords();}catch(e){token='';localStorage.removeItem('deviceToken');}}
 }
 init();
-function tickClock(){$('makkahClock').textContent='توقيت مكة: '+new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())+' م';}
+function tickClock(){$('makkahClock').textContent='توقيت مكة: '+new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',weekday:'long',year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())+' م';}
 tickClock();setInterval(tickClock,1000);
 function logout(){token='';localStorage.removeItem('deviceToken');document.cookie='admin=; Path=/; Max-Age=0';location.reload();}
 $('logoutBtn').onclick=e=>{e.preventDefault();logout();};
@@ -174,7 +176,7 @@ function updateBtn(){$('checkinBtn').disabled=!(coords&&photoData);$('checkoutBt
 $('checkinBtn').onclick=async()=>{try{const d=await api('/api/checkin',{method:'POST',body:JSON.stringify({shift:$('shift').value,lat:coords.latitude,lng:coords.longitude,photo:photoData})});showMsg($('checkMsg'),'تم التحضير'+(d.late_minutes?' — تأخير '+d.late_minutes+' دقيقة بعد السماح':' — بدون تأخير'),true);loadMyRecords();}catch(e){showMsg($('checkMsg'),e.message,false);}};
 $('checkoutBtn').onclick=async()=>{try{await api('/api/checkout',{method:'POST',body:JSON.stringify({lat:coords.latitude,lng:coords.longitude,photo:photoData})});showMsg($('checkMsg'),'تم تحضير الخروج',true);loadMyRecords();}catch(e){showMsg($('checkMsg'),e.message,false);}};
 // admin: login via the mobile field on the registration card (password instead of mobile)
-const fmt=d=>d?new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(d))+' م':'—';
+const fmt=d=>d?new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(d))+' م':'—';
 function arrivalCell(r){const d=r.arrival_delta;if(d==null)return r.late_minutes+' د';if(d<0)return `<span style="color:#2fbf71;font-weight:700">بدري ${-d} د</span>`;if(r.late_minutes>0)return `<span style="color:#e5484d;font-weight:700">تأخير ${r.late_minutes} د</span>`;return '<span style="color:#2fbf71;font-weight:700">في الوقت</span>';}
 async function loadMyRecords(){try{const {records}=await api('/api/my-records');const open=records.find(r=>!r.checked_out_at);canCheckout=!!(open&&open.can_checkout);updateBtn();$('checkoutHint').textContent=!open?'ما عندك تحضير دخول مفتوح.':canCheckout?'تقدر تحضّر خروجك الحين بصورة وموقع.':!open.next_arrived?'زر الخروج مقفل: لازم موظف ثاني يحضّر دخوله، ويفتح قبل نهاية دوامك بـ10 دقائق ('+fmt(open.checkout_opens_at)+').':'الموظف الثاني موجود، وزر الخروج يفتح '+fmt(open.checkout_opens_at)+'.';$('myRecords').innerHTML=records.length?'<table><tr><th>الصورة</th><th>الشفت</th><th>التحضير</th><th>الخروج</th><th>الحضور</th></tr>'+records.map(r=>`<tr><td>${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}</td><td>${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}</td><td>${fmt(r.checked_at)}</td><td>${r.checked_out_at?fmt(r.checked_out_at):'جارٍ'}</td><td>${arrivalCell(r)}</td></tr>`).join('')+'</table>':'ما عندك تحضيرات بعد.';}catch(e){$('myRecords').textContent='ما قدرنا نجيب تحضيراتك.';}}
 async function loadAdmin(){
