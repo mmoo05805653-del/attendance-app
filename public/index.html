@@ -95,8 +95,13 @@ img.photo{width:96px;height:96px;object-fit:cover;border-radius:10px;cursor:zoom
         <div id="summary" class="sub"></div>
         <button class="ghost" id="tabRecords">السجل</button>
         <div id="panelRecords" class="hidden">
-        <div class="row"><input id="recordsDay" type="date"><button class="ghost" id="recordsDayClear">عرض الكل</button></div>
-        <div class="row">
+        <div class="row"><input id="recordsDay" type="date"><select id="recordsRange">
+          <option value="shift">الوردية</option>
+          <option value="week">آخر أسبوع</option>
+          <option value="month">آخر شهر</option>
+          <option value="export">تصدير إكسل</option>
+        </select></div>
+        <div class="row hidden" id="exportRow">
           <input id="exportMonth" type="month">
           <button id="exportBtn">تصدير إكسل</button>
         </div>
@@ -186,8 +191,12 @@ async function loadAdmin(){
 }
 let allRecords=[];
 function renderRecords(){
-  const day=$('recordsDay').value;
-  const records=day?allRecords.filter(r=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(r.checked_at))===day):allRecords;
+  const day=$('recordsDay').value, range=$('recordsRange').value;
+  const now=Date.now(), today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const records=day?allRecords.filter(r=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(r.checked_at))===day)
+    :range==='week'?allRecords.filter(r=>now-new Date(r.checked_at).getTime()<=7*864e5)
+    :range==='month'?allRecords.filter(r=>now-new Date(r.checked_at).getTime()<=30*864e5)
+    :allRecords.filter(r=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(r.checked_at))===today);
   if(!records.length){$('records').innerHTML='لا توجد تحضيرات في هذا اليوم.';return;}
   $('records').innerHTML=records.map(r=>`<div class="rec-row"><div class="rec-head"><span>${r.employee_name} — ${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}<br>${fmt(r.checked_at)} — ${arrivalCell(r)}</span><button class="ghost mini" onclick="document.getElementById('recD${r.id}').classList.toggle('open')">⋯ تفاصيل</button></div><div class="detail" id="recD${r.id}">${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}<div class="info">المدة: ${r.duration_minutes==null?'جارٍ':r.duration_minutes+' د'}<br>${r.checked_out_at?'خرج '+fmt(r.checked_out_at):`<button class="ghost mini" onclick="adminCheckout(${r.id})">تسجيل خروج يدوي</button>`} <button class="ghost mini" onclick="delRecord(${r.id})">حذف التحضير</button></div></div></div>`).join('');
 }
@@ -198,7 +207,7 @@ window.adminCheckout=async id=>{if(!confirm('تسجيل خروج هذا المو
 window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' وكل تحضيراته نهائيًا؟'))return;await api('/api/admin/employee?id='+id,{method:'DELETE'});loadAdmin();};
 [['tabSettings','panelSettings'],['tabManual','panelManual'],['tabRecords','panelRecords'],['tabEmployees','panelEmployees']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelSettings','panelManual','panelRecords','panelEmployees'].forEach(x=>$(x).classList.add('hidden'));if(was)el.classList.remove('hidden');};});
 $('recordsDay').onchange=renderRecords;
-$('recordsDayClear').onclick=()=>{$('recordsDay').value='';renderRecords();};
+$('recordsRange').onchange=()=>{$('recordsDay').value='';$('exportRow').classList.toggle('hidden',$('recordsRange').value!=='export');renderRecords();};
 $('exportBtn').onclick=()=>{location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
 $('manualAddBtn').onclick=async()=>{try{const inn=$('manualIn').value,out=$('manualOut').value;if(!inn)throw new Error('اختر تاريخ ووقت الدخول');await api('/api/admin/manual-record',{method:'POST',body:JSON.stringify({employee_id:Number($('manualEmp').value),shift:$('manualShift').value,checked_at:inn+':00+03:00',checked_out_at:out?out+':00+03:00':null})});showMsg($('manualMsg'),'تمت إضافة التحضير',true);loadAdmin();}catch(e){showMsg($('manualMsg'),e.message,false);}};
 $('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
