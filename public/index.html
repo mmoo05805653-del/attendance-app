@@ -23,7 +23,7 @@ main{max-width:560px;margin:14px auto;padding:0 14px 40px}
 .card{background:#2a4433;border:1px solid #3a5a44;border-radius:16px;padding:18px;margin-bottom:14px}
 label{display:block;margin:12px 0 6px;color:var(--beige);font-weight:600}
 input,select{width:100%;padding:12px;border-radius:10px;border:1px solid #4a6b54;background:#1b2c20;color:#fff;font-size:16px}
-button{width:100%;height:46px;padding:0 14px;margin-top:12px;border:0;border-radius:12px;background:var(--beige);color:var(--green);font-size:16px;font-weight:800;cursor:pointer}
+button{width:100%;height:40px;padding:0 14px;margin-top:12px;border:0;border-radius:12px;background:var(--beige);color:var(--green);font-size:16px;font-weight:800;cursor:pointer}
 button:disabled{opacity:.45;cursor:not-allowed}
 button.ghost{background:transparent;color:var(--beige);border:1px solid var(--beige)}
 button.mini{width:auto;height:34px;padding:0 14px;margin-top:0;font-size:14px;border-radius:9px}
@@ -31,6 +31,9 @@ button.mini{width:auto;height:34px;padding:0 14px;margin-top:0;font-size:14px;bo
 .detail.open{display:block}
 .emp-row,.rec-row{border-bottom:1px solid rgba(237,188,120,.25);padding:10px 0}
 .emp-head,.rec-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.grid4{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid4 label{margin:6px 0 4px;font-size:13px}
+.grid4 select,.grid4 input{padding:8px;font-size:14px}
 .msg{margin-top:12px;padding:10px;border-radius:10px;display:none}
 .msg.ok{display:block;background:#14532d}.msg.err{display:block;background:#7f1d1d}
 #photoPreview{width:100%;border-radius:12px;margin-top:10px;display:none}
@@ -103,17 +106,16 @@ img.photo{width:96px;height:96px;object-fit:cover;border-radius:10px;cursor:zoom
         <div id="panelEmployees" class="hidden"><div id="employees"></div></div>
         <button class="ghost" id="tabManual">تحضير يدوي</button>
         <div id="panelManual" class="hidden">
-        <label>الموظف</label><select id="manualEmp"></select>
-        <label>الشفت</label>
-        <select id="manualShift">
-          <option value="morning">شفت الصباح</option>
-          <option value="evening">شفت المساء</option>
-          <option value="night">شفت الليل</option>
-        </select>
-        <label>تاريخ ووقت الدخول (بتوقيت مكة، ميلادي)</label>
-        <input id="manualIn" type="datetime-local">
-        <label>تاريخ ووقت الخروج (اختياري)</label>
-        <input id="manualOut" type="datetime-local">
+        <div class="grid4">
+          <div><label>الموظف</label><select id="manualEmp"></select></div>
+          <div><label>الشفت</label><select id="manualShift">
+            <option value="morning">صباح</option>
+            <option value="evening">مساء</option>
+            <option value="night">ليل</option>
+          </select></div>
+          <div><label>ت، الدخول</label><input id="manualIn" type="datetime-local"></div>
+          <div><label>ت، الخروج</label><input id="manualOut" type="datetime-local"></div>
+        </div>
         <button id="manualAddBtn">إضافة التحضير</button>
         <div class="msg" id="manualMsg"></div>
         </div>
@@ -173,7 +175,7 @@ async function loadMyRecords(){try{const {records}=await api('/api/my-records');
 async function loadAdmin(){
   const s=await api('/api/admin/settings');$('shopLat').value=s.shopLat;$('shopLng').value=s.shopLng;$('radius').value=s.radiusMeters;
   const {employees}=await api('/api/admin/employees');
-  $('manualEmp').innerHTML=employees.map(e=>`<option value="${e.id}">${e.name} — ${e.mobile}</option>`).join('');
+  $('manualEmp').innerHTML=employees.map(e=>`<option value="${e.id}">${e.name.split(' ')[0]}</option>`).join('');
   $('employees').innerHTML=employees.map(e=>`<div class="emp-row"><div class="emp-head"><span>${e.name}</span><button class="ghost mini" onclick="document.getElementById('empD${e.id}').classList.toggle('open')">⋯ تفاصيل</button></div><div class="detail" id="empD${e.id}">رقم الجوال: ${e.mobile}<br>حالة الجهاز: ${e.linked?'مرتبط':'مفصول'}<br>${e.linked?`<button class="ghost mini" onclick="unlink(${e.id})">فصل الجهاز</button>`:`<button class="ghost mini" onclick="delEmployee(${e.id},'${e.name}')">حذف الموظف</button>`}</div></div>`).join('');
   const {records}=await api('/api/admin/records');
   allRecords=records;
