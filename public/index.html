@@ -89,10 +89,6 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
         <h2>الإدارة والسجلات</h2>
         <button class="ghost" id="adminLogoutBtn">تسجيل خروج</button>
         <div id="summary" class="sub"></div>
-        <div class="row">
-          <input id="exportMonth" type="month">
-          <button id="exportBtn">تصدير إكسل</button>
-        </div>
         <button class="ghost" id="tabSettings">موقع المحل والنطاق</button>
         <div id="panelSettings" class="hidden">
         <div class="row"><input id="shopLat" placeholder="خط العرض"><input id="shopLng" placeholder="خط الطول"><input id="radius" placeholder="النطاق بالمتر" inputmode="numeric"></div>
@@ -118,6 +114,10 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
         <button class="ghost" id="tabRecords">السجل</button>
         <div id="panelRecords" class="hidden">
         <div class="row"><input id="recordsDay" type="date"><button class="ghost" id="recordsDayClear">عرض الكل</button></div>
+        <div class="row">
+          <input id="exportMonth" type="month">
+          <button id="exportBtn">تصدير إكسل</button>
+        </div>
         <div id="records" style="overflow-x:auto"></div>
         <h3>الموظفون</h3><div id="employees"></div>
         </div>
