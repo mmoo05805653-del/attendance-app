@@ -77,9 +77,9 @@ img.photo{width:96px;height:96px;object-fit:cover;border-radius:10px;cursor:zoom
       <option value="night">شفت الليل</option>
     </select>
     <div id="shiftDetails" class="hidden">
-    <div class="row">
-      <button class="ghost mini" id="locBtn">تحديث موقعي</button>
-      <label class="ghost mini" for="photo" style="display:flex;align-items:center;justify-content:center;border:1px solid var(--beige);border-radius:9px;color:var(--beige);height:34px;cursor:pointer">📷</label>
+    <div class="row" style="align-items:stretch">
+      <label for="photo" style="flex:1;display:flex;align-items:center;justify-content:center;border:1px solid var(--beige);border-radius:9px;color:var(--beige);height:40px;cursor:pointer;margin-top:12px">إثبات الحضور</label>
+      <button class="ghost" id="locBtn" style="flex:1;height:40px">تحديث موقعي <span id="locDot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#888;vertical-align:middle"></span></button>
       <input id="photo" type="file" accept="image/*" capture="environment" class="hidden">
     </div>
     <div class="sub" id="locStatus"></div>
@@ -178,7 +178,7 @@ $('photo').onchange=()=>{const f=$('photo').files[0];if(!f)return;const img=new 
 function getLocation(){return new Promise((res,rej)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>res(p.coords),rej,{enableHighAccuracy:true,timeout:15000}):rej(new Error('الموقع غير مدعوم')));}
 let shopCfg=null;
 function distMeters(a,b,c,d){const R=6371000,rad=x=>x*Math.PI/180;const dLat=rad(c-a),dLng=rad(d-b);const h=Math.sin(dLat/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dLng/2)**2;return Math.round(2*R*Math.asin(Math.sqrt(h)));}
-$('locBtn').onclick=async()=>{try{coords=await getLocation();if(!shopCfg)shopCfg=await api('/api/config');const dist=distMeters(coords.latitude,coords.longitude,shopCfg.shopLat,shopCfg.shopLng);const inside=dist<=shopCfg.radiusMeters;$('locStatus').innerHTML=inside?`<span style="color:#2fbf71;font-weight:700">أنت داخل نطاق المحل (${dist} متر)</span>`:`<span style="color:#e5484d;font-weight:700">أنت خارج نطاق المحل (${dist} متر، المسموح ${shopCfg.radiusMeters} متر)</span>`;updateBtn();}catch(e){$('locStatus').textContent='تعذّر تحديد الموقع، اسمح بالموقع وحاول مرة أخرى';}};
+$('locBtn').onclick=async()=>{try{coords=await getLocation();if(!shopCfg)shopCfg=await api('/api/config');const dist=distMeters(coords.latitude,coords.longitude,shopCfg.shopLat,shopCfg.shopLng);const inside=dist<=shopCfg.radiusMeters;$('locDot').style.background=inside?'#2fbf71':'#e5484d';$('locStatus').innerHTML=inside?`<span style="color:#2fbf71;font-weight:700">أنت داخل نطاق المحل (${dist} متر)</span>`:`<span style="color:#e5484d;font-weight:700">أنت خارج نطاق المحل (${dist} متر، المسموح ${shopCfg.radiusMeters} متر)</span>`;updateBtn();}catch(e){$('locStatus').textContent='تعذّر تحديد الموقع، اسمح بالموقع وحاول مرة أخرى';}};
 let canCheckout=false;
 function updateBtn(){$('checkinBtn').disabled=!(coords&&photoData);$('checkoutBtn').disabled=!(coords&&photoData&&canCheckout);}
 $('checkinBtn').onclick=async()=>{try{const d=await api('/api/checkin',{method:'POST',body:JSON.stringify({shift:$('shift').value,lat:coords.latitude,lng:coords.longitude,photo:photoData})});showMsg($('checkMsg'),'تم التحضير'+(d.late_minutes?' — تأخير '+d.late_minutes+' دقيقة بعد السماح':' — بدون تأخير'),true);loadMyRecords();}catch(e){showMsg($('checkMsg'),e.message,false);}};
