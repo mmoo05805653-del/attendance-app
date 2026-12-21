@@ -49,7 +49,7 @@ img.photo{width:44px;height:44px;object-fit:cover;border-radius:10px;cursor:zoom
 #lightbox img{max-width:100%;max-height:90vh;border-radius:12px}
 #lightbox .cap{position:absolute;bottom:18px;right:0;left:0;text-align:center;color:#fff}
 .hidden{display:none}
-.row{gap:10px;display:flex;gap:8px}.row>*{flex:1}
+.row{gap:10px;}.row>*{flex:1 1 0;min-width:0;box-sizing:border-box}display:flex;gap:8px}.row>*{flex:1}
 .badge{background:var(--beige);color:var(--green);border-radius:8px;padding:1px 7px;font-size:12px;font-weight:700}
 </style>
 </head>
@@ -78,8 +78,8 @@ img.photo{width:44px;height:44px;object-fit:cover;border-radius:10px;cursor:zoom
     </select>
     <div id="shiftDetails" class="hidden">
     <div class="row" style="align-items:stretch">
-      <label for="photo" style="flex:1;display:flex;align-items:center;justify-content:center;border:1px solid var(--beige);border-radius:9px;color:var(--beige);height:40px;cursor:pointer;margin-top:12px">إثبات الحضور</label>
-      <button class="ghost" id="locBtn" style="flex:1;height:40px">تحديث</button>
+      <label for="photo" style="flex:1;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:1px solid var(--beige);border-radius:9px;color:var(--beige);height:40px;cursor:pointer;margin-top:12px">إثبات الحضور</label>
+      <button class="ghost" id="locBtn" style="flex:1;box-sizing:border-box;height:40px">تحديث</button>
       <input id="photo" type="file" accept="image/*" capture="environment" class="hidden">
     </div>
     <div class="sub" id="locStatus"></div>
@@ -100,8 +100,8 @@ img.photo{width:44px;height:44px;object-fit:cover;border-radius:10px;cursor:zoom
     </select>
     <input id="myDay" type="date" class="hidden" style="margin-top:8px;height:40px;padding:6px;font-size:14px">
     <div class="row" style="margin-top:10px">
-      <div style="flex:1;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid #e5484d;border-radius:9px;text-align:center;color:#e5484d;font-size:14px">دقائق التأخير: <b id="myLateTotal">0</b></div>
-      <div style="flex:1;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid #2fbf71;border-radius:9px;text-align:center;color:#2fbf71;font-size:14px">دقائق الحضور المبكر: <b id="myEarlyTotal">0</b></div>
+      <div style="flex:1;box-sizing:border-box;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid #e5484d;border-radius:9px;text-align:center;color:#e5484d;font-size:14px">دقائق التأخير: <b id="myLateTotal">0</b></div>
+      <div style="flex:1;box-sizing:border-box;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid #2fbf71;border-radius:9px;text-align:center;color:#2fbf71;font-size:14px">دقائق الحضور المبكر: <b id="myEarlyTotal">0</b></div>
     </div>
     <div id="myRecords" class="sub">جارٍ التحميل…</div>
     <div style="text-align:center;margin-top:26px"><a href="#" id="logoutBtn" style="color:#e5484d;font-size:13px;text-decoration:none">تسجيل خروج</a></div>
