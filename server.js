@@ -158,6 +158,16 @@ function lateMinutes(shiftKey, now = new Date()) {
   const afterStart = Math.floor((now.getTime() - best) / 60000);
   return Math.max(0, afterStart - GRACE_MINUTES);
 }
+function currentShiftStart(shiftKey, now = new Date()) {
+  const [h, m] = shiftTimes(shiftKey, now).start.split(':').map(Number);
+  const riyadh = new Date(now.getTime() + 3 * 3600e3);
+  let best = null;
+  for (const dayOffset of [-1, 0, 1]) {
+    const cand = Date.UTC(riyadh.getUTCFullYear(), riyadh.getUTCMonth(), riyadh.getUTCDate() + dayOffset, h, m) - 3 * 3600e3;
+    if (cand <= now.getTime() + 2 * 3600e3 && (!best || cand > best)) best = cand;
+  }
+  return best;
+}
 function arrivalDelta(shiftKey, at) {
   const now = new Date(at);
   const [h, m] = shiftTimes(shiftKey, at).start.split(':').map(Number);
@@ -334,6 +344,11 @@ async function handler(req, res) {
       const center = { lat: s.shopLat, lng: s.shopLng };
       const distance = Math.round(haversine(lat, lng, center.lat, center.lng));
       if (distance > s.radiusMeters) return send(res, 403, { error: `أنت خارج نطاق المحل (${distance} متر، المسموح ${s.radiusMeters} متر)`, distance });
+      const shiftStart = currentShiftStart(shift);
+      const existingRows = await listCheckins();
+      const duplicate = existingRows.find(r => r.employee_id === emp.id && r.shift === shift && !r.is_test
+        && new Date(r.checked_at).getTime() >= shiftStart - 2 * 3600e3);
+      if (duplicate) return send(res, 409, { error: 'أنت محضّر دخولك لهذا الشفت أصلًا', checked_at: duplicate.checked_at });
       const late = lateMinutes(shift);
       const row = await addCheckin({ employee_id: emp.id, shift, lat, lng, distance_m: distance, late_minutes: late, photo_data: photo, is_test: false });
       return send(res, 200, { ok: true, checked_at: row.checked_at, late_minutes: late, distance, is_test: false });
