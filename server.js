@@ -373,7 +373,12 @@ async function handler(req, res) {
         { 'Set-Cookie': `admin=${adminToken()}; HttpOnly; Path=/; Max-Age=43200; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}` });
     }
     if (p.startsWith('/api/admin/')) {
-      if (p === '/api/admin/me' && req.method === 'GET') {
+      if (p === '/api/admin/logout' && req.method === 'POST') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
+        'Set-Cookie': `admin=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}` });
+      return res.end(JSON.stringify({ ok: true }));
+    }
+    if (p === '/api/admin/me' && req.method === 'GET') {
         return send(res, 200, { admin: isAdmin(req) });
       }
       if (!isAdmin(req)) return send(res, 401, { error: 'دخول المدير فقط' });
