@@ -122,6 +122,7 @@ function defaultShift(){const h=new Date().getHours();return h>=4&&h<12?'morning
 $('shift').value=defaultShift();
 async function init(){
   try{await api('/api/config');}catch(e){}
+  try{const a=await api('/api/admin/me');if(a.admin){$('registerCard').classList.add('hidden');$('adminCard').classList.remove('hidden');loadAdmin();return;}}catch(e){}
   if(token){try{const d=await api('/api/me');$('empName').textContent=d.employee.name;$('registerCard').classList.add('hidden');$('checkinCard').classList.remove('hidden');loadMyRecords();}catch(e){token='';localStorage.removeItem('deviceToken');}}
 }
 init();
