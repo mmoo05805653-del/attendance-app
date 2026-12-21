@@ -23,9 +23,14 @@ main{max-width:560px;margin:14px auto;padding:0 14px 40px}
 .card{background:#2a4433;border:1px solid #3a5a44;border-radius:16px;padding:18px;margin-bottom:14px}
 label{display:block;margin:12px 0 6px;color:var(--beige);font-weight:600}
 input,select{width:100%;padding:12px;border-radius:10px;border:1px solid #4a6b54;background:#1b2c20;color:#fff;font-size:16px}
-button{width:100%;height:52px;padding:0 14px;margin-top:12px;border:0;border-radius:12px;background:var(--beige);color:var(--green);font-size:16px;font-weight:800;cursor:pointer}
+button{width:100%;height:46px;padding:0 14px;margin-top:12px;border:0;border-radius:12px;background:var(--beige);color:var(--green);font-size:16px;font-weight:800;cursor:pointer}
 button:disabled{opacity:.45;cursor:not-allowed}
 button.ghost{background:transparent;color:var(--beige);border:1px solid var(--beige)}
+button.mini{width:auto;height:34px;padding:0 14px;margin-top:0;font-size:14px;border-radius:9px}
+.detail{display:none;margin-top:8px}
+.detail.open{display:block}
+.emp-row,.rec-row{border-bottom:1px solid rgba(237,188,120,.25);padding:10px 0}
+.emp-head,.rec-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .msg{margin-top:12px;padding:10px;border-radius:10px;display:none}
 .msg.ok{display:block;background:#14532d}.msg.err{display:block;background:#7f1d1d}
 #photoPreview{width:100%;border-radius:12px;margin-top:10px;display:none}
@@ -165,7 +170,7 @@ async function loadAdmin(){
   const s=await api('/api/admin/settings');$('shopLat').value=s.shopLat;$('shopLng').value=s.shopLng;$('radius').value=s.radiusMeters;
   const {employees}=await api('/api/admin/employees');
   $('manualEmp').innerHTML=employees.map(e=>`<option value="${e.id}">${e.name} — ${e.mobile}</option>`).join('');
-  $('employees').innerHTML='<table><tr><th>الاسم</th><th>الجوال</th><th>الجهاز</th><th></th></tr>'+employees.map(e=>`<tr><td>${e.name}</td><td>${e.mobile}</td><td>${e.linked?'مرتبط':'مفصول'}</td><td>${e.linked?`<button class="ghost" onclick="unlink(${e.id})">فصل الجهاز</button>`:`<button class="ghost" onclick="delEmployee(${e.id},'${e.name}')">حذف الموظف</button>`}</td></tr>`).join('')+'</table>';
+  $('employees').innerHTML=employees.map(e=>`<div class="emp-row"><div class="emp-head"><span>${e.name}</span><button class="ghost mini" onclick="document.getElementById('empD${e.id}').classList.toggle('open')">⋯ تفاصيل</button></div><div class="detail" id="empD${e.id}">رقم الجوال: ${e.mobile}<br>حالة الجهاز: ${e.linked?'مرتبط':'مفصول'}<br>${e.linked?`<button class="ghost mini" onclick="unlink(${e.id})">فصل الجهاز</button>`:`<button class="ghost mini" onclick="delEmployee(${e.id},'${e.name}')">حذف الموظف</button>`}</div></div>`).join('');
   const {records}=await api('/api/admin/records');
   allRecords=records;
   const real=records.filter(r=>!r.is_test);
@@ -178,7 +183,7 @@ function renderRecords(){
   const day=$('recordsDay').value;
   const records=day?allRecords.filter(r=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(r.checked_at))===day):allRecords;
   if(!records.length){$('records').innerHTML='لا توجد تحضيرات في هذا اليوم.';return;}
-  $('records').innerHTML='<table><tr><th>الصورة</th><th>الموظف</th><th>الشفت</th><th>الوقت</th><th>الحضور</th><th>المدة</th><th></th></tr>'+records.map(r=>`<tr><td>${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}</td><td>${r.employee_name}<br>${r.mobile}</td><td>${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}</td><td>${fmt(r.checked_at)}</td><td>${arrivalCell(r)}</td><td>${r.duration_minutes==null?'جارٍ':r.duration_minutes+' د'}</td><td>${r.checked_out_at?'خرج '+fmt(r.checked_out_at):`<button class="ghost" onclick="adminCheckout(${r.id})">تسجيل خروج</button>`} <button class="ghost" onclick="delRecord(${r.id})">حذف</button></td></tr>`).join('')+'</table>';
+  $('records').innerHTML=records.map(r=>`<div class="rec-row"><div class="rec-head"><span>${r.employee_name} — ${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}<br>${fmt(r.checked_at)} — ${arrivalCell(r)}</span><button class="ghost mini" onclick="document.getElementById('recD${r.id}').classList.toggle('open')">⋯ تفاصيل</button></div><div class="detail" id="recD${r.id}">${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}<br>المدة: ${r.duration_minutes==null?'جارٍ':r.duration_minutes+' د'}<br>${r.checked_out_at?'خرج '+fmt(r.checked_out_at):`<button class="ghost mini" onclick="adminCheckout(${r.id})">تسجيل خروج يدوي</button>`} <button class="ghost mini" onclick="delRecord(${r.id})">حذف التحضير</button></div></div>`).join('');
 }
 window.showPhoto=img=>{$('lightboxImg').src=img.src;$('lightboxCap').textContent='صورة التحضير — اضغط للإغلاق';$('lightbox').style.display='flex';};
 window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.stringify({id})});loadAdmin();};
