@@ -374,6 +374,21 @@ async function handler(req, res) {
       else await pool.query('UPDATE checkins SET checked_out_at=now(), checkout_photo=$1 WHERE id=$2', [photo, open.id]);
       return send(res, 200, { ok: true, checked_out_at: nowIso });
     }
+    if (p === '/api/cleanup-duplicates' && req.method === 'POST') {
+      if (exportTokenStatus(req) !== 'ok') return send(res, 401, { error: 'غير مصرّح' });
+      const rows = (await listCheckins()).filter(r => !r.is_test);
+      const seen = new Set(); const dupIds = [];
+      for (const r of rows) {
+        const key = `${r.employee_id}|${r.shift}|${currentShiftStart(r.shift, new Date(r.checked_at))}`;
+        if (seen.has(key)) dupIds.push(r.id); else seen.add(key);
+      }
+      let deleted = 0;
+      for (const id of dupIds) {
+        if (!pool) { const db = loadJson(); const n = db.checkins.length; db.checkins = db.checkins.filter(c => c.id !== id); deleted += n - db.checkins.length; saveJson(); }
+        else deleted += (await pool.query('DELETE FROM checkins WHERE id=$1', [id])).rowCount;
+      }
+      return send(res, 200, { ok: true, deleted, kept: rows.length - deleted });
+    }
     if (p === '/api/export.xlsx' && req.method === 'GET') {
       const status = exportTokenStatus(req);
       if (status === 'not-configured') return send(res, 503, { error: 'التصدير غير مهيأ' });
