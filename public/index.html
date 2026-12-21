@@ -88,11 +88,14 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
           <input id="exportMonth" type="month">
           <button id="exportBtn">تصدير إكسل</button>
         </div>
-        <h3>موقع المحل والنطاق</h3>
+        <button class="ghost" id="tabSettings">موقع المحل والنطاق</button>
+        <div id="panelSettings" class="hidden">
         <div class="row"><input id="shopLat" placeholder="خط العرض"><input id="shopLng" placeholder="خط الطول"><input id="radius" placeholder="النطاق بالمتر" inputmode="numeric"></div>
         <button class="ghost" id="setHereBtn">تثبيت موقع المحل من هنا</button>
         <button id="saveSettingsBtn">حفظ الموقع والنطاق</button>
-        <h3>إضافة تحضير يدوي</h3>
+        </div>
+        <button class="ghost" id="tabManual">تحضير يدوي</button>
+        <div id="panelManual" class="hidden">
         <label>الموظف</label><select id="manualEmp"></select>
         <label>الشفت</label>
         <select id="manualShift">
@@ -106,10 +109,13 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
         <input id="manualOut" type="datetime-local">
         <button id="manualAddBtn">إضافة التحضير</button>
         <div class="msg" id="manualMsg"></div>
-        <h3>الموظفون</h3><div id="employees"></div>
-        <h3>السجلات</h3>
+        </div>
+        <button class="ghost" id="tabRecords">السجل</button>
+        <div id="panelRecords" class="hidden">
         <div class="row"><input id="recordsDay" type="date"><button class="ghost" id="recordsDayClear">عرض الكل</button></div>
         <div id="records" style="overflow-x:auto"></div>
+        <h3>الموظفون</h3><div id="employees"></div>
+        </div>
       </div>
   </section>
 </main>
@@ -179,6 +185,7 @@ window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.
 window.delRecord=async id=>{if(!confirm('حذف هذا التحضير وصورته؟'))return;await api('/api/admin/record?id='+id,{method:'DELETE'});loadAdmin();};
 window.adminCheckout=async id=>{if(!confirm('تسجيل خروج هذا الموظف من حساب المدير؟'))return;try{await api('/api/admin/checkout',{method:'POST',body:JSON.stringify({id})});loadAdmin();}catch(e){alert(e.message);}};
 window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' وكل تحضيراته نهائيًا؟'))return;await api('/api/admin/employee?id='+id,{method:'DELETE'});loadAdmin();};
+[['tabSettings','panelSettings'],['tabManual','panelManual'],['tabRecords','panelRecords']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelSettings','panelManual','panelRecords'].forEach(x=>$(x).classList.add('hidden'));if(was)el.classList.remove('hidden');};});
 $('recordsDay').onchange=renderRecords;
 $('recordsDayClear').onclick=()=>{$('recordsDay').value='';renderRecords();};
 $('exportBtn').onclick=()=>{location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
