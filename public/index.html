@@ -107,7 +107,9 @@ td img.photo{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:z
         <button id="manualAddBtn">إضافة التحضير</button>
         <div class="msg" id="manualMsg"></div>
         <h3>الموظفون</h3><div id="employees"></div>
-        <h3>السجلات</h3><div id="records" style="overflow-x:auto"></div>
+        <h3>السجلات</h3>
+        <div class="row"><input id="recordsDay" type="date"><button class="ghost" id="recordsDayClear">عرض الكل</button></div>
+        <div id="records" style="overflow-x:auto"></div>
       </div>
   </section>
 </main>
@@ -159,9 +161,17 @@ async function loadAdmin(){
   $('manualEmp').innerHTML=employees.map(e=>`<option value="${e.id}">${e.name} — ${e.mobile}</option>`).join('');
   $('employees').innerHTML='<table><tr><th>الاسم</th><th>الجوال</th><th>الجهاز</th><th></th></tr>'+employees.map(e=>`<tr><td>${e.name}</td><td>${e.mobile}</td><td>${e.linked?'مرتبط':'مفصول'}</td><td>${e.linked?`<button class="ghost" onclick="unlink(${e.id})">فصل الجهاز</button>`:`<button class="ghost" onclick="delEmployee(${e.id},'${e.name}')">حذف الموظف</button>`}</td></tr>`).join('')+'</table>';
   const {records}=await api('/api/admin/records');
+  allRecords=records;
   const real=records.filter(r=>!r.is_test);
   const lateTotal=real.reduce((a,r)=>a+(r.late_minutes||0),0);
   $('summary').textContent=`إجمالي التحضيرات: ${real.length} — مجموع دقائق التأخير: ${lateTotal}`;
+  renderRecords();
+}
+let allRecords=[];
+function renderRecords(){
+  const day=$('recordsDay').value;
+  const records=day?allRecords.filter(r=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(r.checked_at))===day):allRecords;
+  if(!records.length){$('records').innerHTML='لا توجد تحضيرات في هذا اليوم.';return;}
   $('records').innerHTML='<table><tr><th>الصورة</th><th>الموظف</th><th>الشفت</th><th>الوقت</th><th>الحضور</th><th>المدة</th><th></th></tr>'+records.map(r=>`<tr><td>${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}</td><td>${r.employee_name}<br>${r.mobile}</td><td>${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}</td><td>${fmt(r.checked_at)}</td><td>${arrivalCell(r)}</td><td>${r.duration_minutes==null?'جارٍ':r.duration_minutes+' د'}</td><td>${r.checked_out_at?'خرج '+fmt(r.checked_out_at):`<button class="ghost" onclick="adminCheckout(${r.id})">تسجيل خروج</button>`} <button class="ghost" onclick="delRecord(${r.id})">حذف</button></td></tr>`).join('')+'</table>';
 }
 window.showPhoto=img=>{$('lightboxImg').src=img.src;$('lightboxCap').textContent='صورة التحضير — اضغط للإغلاق';$('lightbox').style.display='flex';};
@@ -169,6 +179,8 @@ window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.
 window.delRecord=async id=>{if(!confirm('حذف هذا التحضير وصورته؟'))return;await api('/api/admin/record?id='+id,{method:'DELETE'});loadAdmin();};
 window.adminCheckout=async id=>{if(!confirm('تسجيل خروج هذا الموظف من حساب المدير؟'))return;try{await api('/api/admin/checkout',{method:'POST',body:JSON.stringify({id})});loadAdmin();}catch(e){alert(e.message);}};
 window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' وكل تحضيراته نهائيًا؟'))return;await api('/api/admin/employee?id='+id,{method:'DELETE'});loadAdmin();};
+$('recordsDay').onchange=renderRecords;
+$('recordsDayClear').onclick=()=>{$('recordsDay').value='';renderRecords();};
 $('exportBtn').onclick=()=>{location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
 $('manualAddBtn').onclick=async()=>{try{const inn=$('manualIn').value,out=$('manualOut').value;if(!inn)throw new Error('اختر تاريخ ووقت الدخول');await api('/api/admin/manual-record',{method:'POST',body:JSON.stringify({employee_id:Number($('manualEmp').value),shift:$('manualShift').value,checked_at:inn+':00+03:00',checked_out_at:out?out+':00+03:00':null})});showMsg($('manualMsg'),'تمت إضافة التحضير',true);loadAdmin();}catch(e){showMsg($('manualMsg'),e.message,false);}};
 $('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
