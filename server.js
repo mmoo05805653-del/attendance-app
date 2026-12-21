@@ -122,7 +122,11 @@ async function listCheckins() {
   return rows.map((c, i) => {
     const next = rows.slice(i + 1).find(x => !!x.is_test === !!c.is_test && x.employee_id !== c.employee_id);
     const start = new Date(c.checked_at);
-    const shiftEnd = new Date(start.getTime() + shiftTimes(c.shift, c.checked_at).hours * 3600e3);
+    const t = shiftTimes(c.shift, c.checked_at);
+    const riyadh = new Date(start.getTime() + 3 * 3600e3);
+    const [eh, em] = t.end.split(':').map(Number);
+    let shiftEnd = new Date(Date.UTC(riyadh.getUTCFullYear(), riyadh.getUTCMonth(), riyadh.getUTCDate(), eh - 3, em));
+    if (shiftEnd.getTime() <= start.getTime()) shiftEnd = new Date(shiftEnd.getTime() + 864e5);
     const out = c.checked_out_at ? new Date(c.checked_out_at) : null;
     const durationMinutes = out ? Math.max(0, Math.round((Math.min(out, shiftEnd) - start) / 60000)) : null;
     const checkoutOpensAt = new Date(shiftEnd.getTime() - 10 * 60000);
