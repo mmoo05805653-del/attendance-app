@@ -373,6 +373,9 @@ async function handler(req, res) {
         { 'Set-Cookie': `admin=${adminToken()}; HttpOnly; Path=/; Max-Age=43200; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}` });
     }
     if (p.startsWith('/api/admin/')) {
+      if (p === '/api/admin/me' && req.method === 'GET') {
+        return send(res, 200, { admin: isAdmin(req) });
+      }
       if (!isAdmin(req)) return send(res, 401, { error: 'دخول المدير فقط' });
       if (p === '/api/admin/records' && req.method === 'GET') {
         const rows = await listCheckins();
