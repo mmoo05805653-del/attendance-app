@@ -56,8 +56,7 @@ img.photo{width:96px;height:96px;object-fit:cover;border-radius:10px;cursor:zoom
 <body>
 <header>
   <img src="/logo.jpg" alt="UP">
-  <h1>تحضير الموظفين</h1>
-  <div class="sub">فرع الرصيفة — التحضير بالصورة والموقع داخل المحل</div>
+  <h1>تحضير موظفي الرصيفة</h1>
 </header>
 <main>
   <div class="sub" id="makkahClock" style="text-align:center"></div>
@@ -71,22 +70,33 @@ img.photo{width:96px;height:96px;object-fit:cover;border-radius:10px;cursor:zoom
 
   <section class="card hidden" id="checkinCard">
     <h2>أهلًا <span id="empName"></span></h2>
-    <label>الشفت</label>
     <select id="shift">
-      <option value="morning">شفت الصباح (5 فجرًا – 2 ظهرًا، الجمعة إجازة)</option>
-      <option value="evening">شفت المساء (1 ظهرًا – 10 ليلًا، الجمعة 12:50 ظهرًا – 9:50 ليلًا)</option>
-      <option value="night">شفت الليل (9 ليلًا – 6 فجرًا)</option>
+      <option value="">اختر الشفت</option>
+      <option value="morning">شفت الصباح</option>
+      <option value="evening">شفت المساء</option>
+      <option value="night">شفت الليل</option>
     </select>
-    <button class="ghost" id="locBtn">تحديث موقعي</button>
-    <div class="sub" id="locStatus">حدّث موقعك قبل التصوير، والتحضير ما يفتح إلا داخل نطاق المحل.</div>
-    <label>صورة المحل</label>
-    <input id="photo" type="file" accept="image/*" capture="environment">
+    <div id="shiftDetails" class="hidden">
+    <div class="row">
+      <button class="ghost mini" id="locBtn">تحديث موقعي</button>
+      <label class="ghost mini" for="photo" style="display:flex;align-items:center;justify-content:center;border:1px solid var(--beige);border-radius:9px;color:var(--beige);height:34px;cursor:pointer">📷</label>
+      <input id="photo" type="file" accept="image/*" capture="environment" class="hidden">
+    </div>
+    <div class="sub" id="locStatus"></div>
     <img id="photoPreview" alt="">
-    <button id="checkinBtn" disabled>تحضير دخول</button>
-    <button id="checkoutBtn" disabled style="margin-top:10px">تحضير خروج</button>
+    <div class="row">
+      <button id="checkinBtn" disabled>تحضير دخول</button>
+      <button id="checkoutBtn" disabled>تحضير خروج</button>
+    </div>
+    </div>
     <div class="sub" id="checkoutHint">زر الخروج يفتح قبل نهاية دوامك بـ10 دقائق وبشرط وجود موظف ثاني حضّر دخوله.</div>
     <div class="msg" id="checkMsg"></div>
     <h2 style="margin-top:26px">تحضيراتي</h2>
+    <select id="myRange">
+      <option value="shift">الوردية</option>
+      <option value="week">آخر أسبوع</option>
+      <option value="month">آخر شهر</option>
+    </select>
     <div id="myRecords" class="sub">جارٍ التحميل…</div>
     <div style="text-align:center;margin-top:26px"><a href="#" id="logoutBtn" style="color:#e5484d;font-size:13px;text-decoration:none">تسجيل خروج</a></div>
   </section>
@@ -142,7 +152,8 @@ let coords=null, photoData='';
 function showMsg(el,text,ok){el.textContent=text;el.className='msg '+(ok?'ok':'err');}
 async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...opts});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'حدث خطأ');return d;}
 function defaultShift(){const h=new Date().getHours();return h>=4&&h<12?'morning':h>=12&&h<20?'evening':'night';}
-$('shift').value=defaultShift();
+$('myRange').onchange=renderMy;
+$('shift').onchange=()=>$('shiftDetails').classList.toggle('hidden',!$('shift').value);
 async function init(){
   try{await api('/api/config');}catch(e){}
   try{const a=await api('/api/admin/me');if(a.admin){$('registerCard').classList.add('hidden');$('adminCard').classList.remove('hidden');loadAdmin();return;}}catch(e){}
@@ -175,7 +186,9 @@ $('checkoutBtn').onclick=async()=>{try{await api('/api/checkout',{method:'POST',
 // admin: login via the mobile field on the registration card (password instead of mobile)
 const fmt=d=>d?new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(d))+' م':'—';
 function arrivalCell(r){const d=r.arrival_delta;if(d==null)return r.late_minutes+' د';if(d<0)return `<span style="color:#2fbf71;font-weight:700">بدري ${-d} د</span>`;if(r.late_minutes>0)return `<span style="color:#e5484d;font-weight:700">تأخير ${r.late_minutes} د</span>`;return '<span style="color:#2fbf71;font-weight:700">في الوقت</span>';}
-async function loadMyRecords(){try{const {records}=await api('/api/my-records');const open=records.find(r=>!r.checked_out_at);canCheckout=!!(open&&open.can_checkout);updateBtn();$('checkoutHint').textContent=!open?'ما عندك تحضير دخول مفتوح.':canCheckout?'تقدر تحضّر خروجك الحين بصورة وموقع.':!open.next_arrived?'زر الخروج مقفل: لازم موظف ثاني يحضّر دخوله، ويفتح قبل نهاية دوامك بـ10 دقائق ('+fmt(open.checkout_opens_at)+').':'الموظف الثاني موجود، وزر الخروج يفتح '+fmt(open.checkout_opens_at)+'.';$('myRecords').innerHTML=records.length?'<table><tr><th>الصورة</th><th>الشفت</th><th>التحضير</th><th>الخروج</th><th>الحضور</th></tr>'+records.map(r=>`<tr><td>${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}</td><td>${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}</td><td>${fmt(r.checked_at)}</td><td>${r.checked_out_at?fmt(r.checked_out_at):'جارٍ'}</td><td>${arrivalCell(r)}</td></tr>`).join('')+'</table>':'ما عندك تحضيرات بعد.';}catch(e){$('myRecords').textContent='ما قدرنا نجيب تحضيراتك.';}}
+let myAll=[];
+async function loadMyRecords(){try{const {records}=await api('/api/my-records');myAll=records;renderMy();}catch(e){$('myRecords').textContent='ما قدرنا نجيب تحضيراتك.';}}
+function renderMy(){const records=myAll;const open=records.find(r=>!r.checked_out_at);canCheckout=!!(open&&open.can_checkout);updateBtn();$('checkoutHint').textContent=!open?'ما عندك تحضير دخول مفتوح.':canCheckout?'تقدر تحضّر خروجك الحين بصورة وموقع.':!open.next_arrived?'زر الخروج مقفل: لازم موظف ثاني يحضّر دخوله، ويفتح قبل نهاية دوامك بـ10 دقائق ('+fmt(open.checkout_opens_at)+').':'الموظف الثاني موجود، وزر الخروج يفتح '+fmt(open.checkout_opens_at)+'.';const range=$('myRange').value,now=Date.now(),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const shown=range==='week'?records.filter(r=>now-new Date(r.checked_at).getTime()<=7*864e5):range==='month'?records.filter(r=>now-new Date(r.checked_at).getTime()<=30*864e5):records.filter(r=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(r.checked_at))===today);$('myRecords').innerHTML=shown.length?'<table><tr><th>الصورة</th><th>الشفت</th><th>التحضير</th><th>الخروج</th><th>الحضور</th></tr>'+shown.map(r=>`<tr><td>${r.photo_data?`<img class="photo" src="${r.photo_data}" alt="صورة التحضير" title="اضغط للتكبير" onclick="showPhoto(this)">`:'لا توجد صورة'}</td><td>${{morning:'صباح',evening:'مساء',night:'ليل'}[r.shift]}</td><td>${fmt(r.checked_at)}</td><td>${r.checked_out_at?fmt(r.checked_out_at):'جارٍ'}</td><td>${arrivalCell(r)}</td></tr>`).join('')+'</table>':'ما عندك تحضيرات في هذي الفترة.';}
 async function loadAdmin(){
   const s=await api('/api/admin/settings');$('shopLat').value=s.shopLat;$('shopLng').value=s.shopLng;$('radius').value=s.radiusMeters;
   const {employees}=await api('/api/admin/employees');
