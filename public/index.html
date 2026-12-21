@@ -103,10 +103,7 @@ img.photo{width:96px;height:96px;object-fit:cover;border-radius:10px;cursor:zoom
           <option value="month">آخر شهر</option>
           <option value="export">تصدير إكسل</option>
         </select></div>
-        <div class="row hidden" id="exportRow">
-          <input id="exportMonth" type="month">
-          <button id="exportBtn">تصدير إكسل</button>
-        </div>
+        <input id="exportMonth" type="month" class="hidden">
         <div id="records" style="overflow-x:auto"></div>
         </div>
         <button class="ghost" id="tabEmployees">الموظفون</button>
@@ -209,8 +206,7 @@ window.adminCheckout=async id=>{if(!confirm('تسجيل خروج هذا المو
 window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' وكل تحضيراته نهائيًا؟'))return;await api('/api/admin/employee?id='+id,{method:'DELETE'});loadAdmin();};
 [['tabSettings','panelSettings'],['tabManual','panelManual'],['tabRecords','panelRecords'],['tabEmployees','panelEmployees']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelSettings','panelManual','panelRecords','panelEmployees'].forEach(x=>$(x).classList.add('hidden'));if(was)el.classList.remove('hidden');};});
 $('recordsDay').onchange=renderRecords;
-$('recordsRange').onchange=()=>{$('recordsDay').value='';$('exportRow').classList.toggle('hidden',$('recordsRange').value!=='export');renderRecords();};
-$('exportBtn').onclick=()=>{location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');};
+$('recordsRange').onchange=()=>{$('recordsDay').value='';if($('recordsRange').value==='export'){location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');}renderRecords();};
 $('manualAddBtn').onclick=async()=>{try{const inn=$('manualIn').value,out=$('manualOut').value;if(!inn)throw new Error('اختر تاريخ ووقت الدخول');await api('/api/admin/manual-record',{method:'POST',body:JSON.stringify({employee_id:Number($('manualEmp').value),shift:$('manualShift').value,checked_at:inn+':00+03:00',checked_out_at:out?out+':00+03:00':null})});showMsg($('manualMsg'),'تمت إضافة التحضير',true);loadAdmin();}catch(e){showMsg($('manualMsg'),e.message,false);}};
 $('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
 $('saveSettingsBtn').onclick=async()=>{await api('/api/admin/settings',{method:'PUT',body:JSON.stringify({shopLat:Number($('shopLat').value),shopLng:Number($('shopLng').value),radiusMeters:Number($('radius').value)})});alert('تم الحفظ');};
