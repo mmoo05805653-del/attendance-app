@@ -27,9 +27,9 @@ const DEFAULT_SHIFT_TIMES = {
 let shiftOverrides = {};
 const DEFAULT_SHIFT_NAMES = { morning: 'شفت الصباح', evening: 'شفت المساء', night: 'شفت الليل', manager: 'شفت المدير' };
 let shiftNames = { ...DEFAULT_SHIFT_NAMES };
-let shiftHolidays = []; // [{shift:'evening', date:'2026-12-25'}] Riyadh date
+let shiftHolidays = []; // [{shift:'evening', day:5}] weekly, Riyadh weekday 0=Sun..6=Sat
 function riyadhDateStr(at) { const r = new Date(new Date(at).getTime() + 3 * 3600e3); return r.toISOString().slice(0, 10); }
-function isShiftHoliday(shiftKey, at) { const d = riyadhDateStr(at); return shiftHolidays.some(h => h.shift === shiftKey && h.date === d); }
+function isShiftHoliday(shiftKey, at) { const day = new Date(new Date(at).getTime() + 3 * 3600e3).getUTCDay(); return shiftHolidays.some(h => h.shift === shiftKey && h.day === day); }
 const NEXT_SHIFT = { morning: 'evening', evening: 'night', night: 'morning', manager: 'night' };
 function hmToMin(hm) { const [h, m] = String(hm).split(':').map(Number); return h * 60 + m; }
 function minToHm(min) { min = ((min % 1440) + 1440) % 1440; return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
@@ -542,12 +542,12 @@ async function handler(req, res) {
       }
       if (p === '/api/admin/shift-holidays' && req.method === 'POST') {
         const b = await readBody(req);
-        if (!DEFAULT_SHIFT_NAMES[b.shift] || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || ''))
+        if (!DEFAULT_SHIFT_NAMES[b.shift] || !Number.isInteger(b.day) || b.day < 0 || b.day > 6)
           return send(res, 400, { error: 'اختر الشفت ويوم الإجازة' });
         const s = await getSettings();
-        const list = Array.isArray(s.shiftHolidays) ? s.shiftHolidays : [];
-        if (!list.some(h => h.shift === b.shift && h.date === b.date)) list.push({ shift: b.shift, date: b.date });
-        list.sort((a, b2) => a.date.localeCompare(b2.date));
+        const list = (Array.isArray(s.shiftHolidays) ? s.shiftHolidays : []).filter(h => Number.isInteger(h.day));
+        if (!list.some(h => h.shift === b.shift && h.day === b.day)) list.push({ shift: b.shift, day: b.day });
+        list.sort((a, b2) => a.day - b2.day);
         s.shiftHolidays = list; shiftHolidays = list;
         await setSettings(s);
         return send(res, 200, { ok: true, shiftHolidays: list });
@@ -555,7 +555,7 @@ async function handler(req, res) {
       if (p === '/api/admin/shift-holidays' && req.method === 'DELETE') {
         const b = await readBody(req);
         const s = await getSettings();
-        const list = (Array.isArray(s.shiftHolidays) ? s.shiftHolidays : []).filter(h => !(h.shift === b.shift && h.date === b.date));
+        const list = (Array.isArray(s.shiftHolidays) ? s.shiftHolidays : []).filter(h => !(h.shift === b.shift && h.day === b.day));
         s.shiftHolidays = list; shiftHolidays = list;
         await setSettings(s);
         return send(res, 200, { ok: true, shiftHolidays: list });
