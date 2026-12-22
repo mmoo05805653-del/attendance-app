@@ -13,7 +13,7 @@ const SHIFTS = {
   morning: { label: 'شفت الصباح', start: '05:00', end: '14:00', hours: 9 },
   evening: { label: 'شفت المساء', start: '13:00', end: '22:00', hours: 9 },
   night: { label: 'شفت الليل', start: '21:00', end: '06:00', hours: 9 },
-  manager: { label: 'شفت المدير', start: '14:00', end: '22:00', hours: 8 },
+  manager: { label: 'شفت المدير', start: '14:00', end: '21:00', hours: 7 },
 };
 const GRACE_MINUTES = 15;
 // Friday: morning shift off; evening shift 12:50-21:50.
@@ -21,6 +21,8 @@ function shiftTimes(shiftKey, at) {
   const riyadh = new Date(new Date(at).getTime() + 3 * 3600e3);
   const isFriday = riyadh.getUTCDay() === 5;
   if (isFriday && shiftKey === 'evening') return { start: '12:50', end: '21:50', hours: 9 };
+  // Manager shift: Tuesday 14:00-21:00, Wednesday 22:00-06:00.
+  if (shiftKey === 'manager' && riyadh.getUTCDay() === 3) return { start: '22:00', end: '06:00', hours: 8 };
   return SHIFTS[shiftKey];
 }
 function isFridayMorningOff(shiftKey, at = new Date()) {
@@ -346,7 +348,7 @@ async function handler(req, res) {
       if (isFridayMorningOff(shift)) return send(res, 403, { error: 'شفت الصباح يوم الجمعة إجازة' });
       if (shift === 'manager') {
         const riyadhDay = new Date(Date.now() + 3 * 3600e3).getUTCDay();
-        if (riyadhDay !== 2) return send(res, 403, { error: 'شفت المدير يوم الثلاثاء فقط من 2 إلى 10' });
+        if (riyadhDay !== 2 && riyadhDay !== 3) return send(res, 403, { error: 'شفت المدير الثلاثاء 2–9 والأربعاء 10 الليل–6 الفجر فقط' });
         if (String(emp.name || '').trim().split(/\s+/)[0] !== 'محمد') return send(res, 403, { error: 'شفت المدير لمحمد فقط' });
       }
       if (typeof lat !== 'number' || typeof lng !== 'number') return send(res, 400, { error: 'الموقع مطلوب للتحضير' });
