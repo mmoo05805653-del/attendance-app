@@ -13,6 +13,7 @@ const SHIFTS = {
   morning: { label: 'شفت الصباح', start: '05:00', end: '14:00', hours: 9 },
   evening: { label: 'شفت المساء', start: '13:00', end: '22:00', hours: 9 },
   night: { label: 'شفت الليل', start: '21:00', end: '06:00', hours: 9 },
+  manager: { label: 'شفت المدير', start: '14:00', end: '22:00', hours: 8 },
 };
 const GRACE_MINUTES = 15;
 // Friday: morning shift off; evening shift 12:50-21:50.
@@ -59,6 +60,12 @@ async function initDb() {
   await pool.query(`CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value JSONB)`);
   await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ`);
   await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checkout_photo TEXT`);
+  // One-time fix 2026-12-22: Mohamed's Tuesday check-in was recorded as evening (13:00)
+  // before the manager shift (14:00-22:00) existed, showing 56 false late minutes.
+  await pool.query(`UPDATE checkins c SET shift='manager', late_minutes=0
+    FROM employees e WHERE e.id=c.employee_id AND split_part(e.name,' ',1)='محمد'
+    AND c.shift='evening' AND c.checked_at >= '2026-12-22T11:00:00Z'
+    AND c.checked_at < '2026-12-22T12:00:00Z'`);
 }
 async function getSettings() {
   if (!pool) return { ...DEFAULT_SETTINGS, ...loadJson().settings };
@@ -337,6 +344,11 @@ async function handler(req, res) {
       const { shift, lat, lng, photo } = await readBody(req);
       if (!SHIFTS[shift]) return send(res, 400, { error: 'اختر الشفت' });
       if (isFridayMorningOff(shift)) return send(res, 403, { error: 'شفت الصباح يوم الجمعة إجازة' });
+      if (shift === 'manager') {
+        const riyadhDay = new Date(Date.now() + 3 * 3600e3).getUTCDay();
+        if (riyadhDay !== 2) return send(res, 403, { error: 'شفت المدير يوم الثلاثاء فقط من 2 إلى 10' });
+        if (String(emp.name || '').trim().split(/\s+/)[0] !== 'محمد') return send(res, 403, { error: 'شفت المدير لمحمد فقط' });
+      }
       if (typeof lat !== 'number' || typeof lng !== 'number') return send(res, 400, { error: 'الموقع مطلوب للتحضير' });
       if (!photo || !String(photo).startsWith('data:image/')) return send(res, 400, { error: 'صورة المحل مطلوبة للتحضير' });
       if (String(photo).length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'الصورة كبيرة جدًا' });
