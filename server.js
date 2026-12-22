@@ -411,7 +411,7 @@ async function handler(req, res) {
         const rec = rows.find(r => r.id === Number(id));
         if (!rec) return send(res, 404, { error: 'التحضير غير موجود' });
         if (rec.checked_out_at) return send(res, 400, { error: 'الموظف مسجل خروجه أصلًا' });
-        const shiftEnd = new Date(new Date(rec.checked_at).getTime() + shiftTimes(rec.shift, rec.checked_at).hours * 3600e3);
+        const shiftEnd = new Date(currentShiftStart(rec.shift, new Date(rec.checked_at)) + shiftTimes(rec.shift, rec.checked_at).hours * 3600e3);
         if (Date.now() < shiftEnd.getTime()) return send(res, 403, { error: 'ما تقدر تسجل خروجه إلا بعد نهاية دوامه الرسمي' });
         if (!pool) { const db = loadJson(); const c = db.checkins.find(x => x.id === rec.id); c.checked_out_at = new Date().toISOString(); saveJson(); }
         else await pool.query('UPDATE checkins SET checked_out_at=now() WHERE id=$1', [rec.id]);
