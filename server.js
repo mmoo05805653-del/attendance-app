@@ -25,6 +25,12 @@ const DEFAULT_SHIFT_TIMES = {
   managerWed: { start: '22:00', end: '06:00' },
 };
 let shiftOverrides = {};
+const DEFAULT_SHIFT_NAMES = { morning: 'شفت الصباح', evening: 'شفت المساء', night: 'شفت الليل', manager: 'شفت المدير' };
+let shiftNames = { ...DEFAULT_SHIFT_NAMES };
+let shiftHolidays = []; // [{shift:'evening', date:'2026-12-25'}] Riyadh date
+function riyadhDateStr(at) { const r = new Date(new Date(at).getTime() + 3 * 3600e3); return r.toISOString().slice(0, 10); }
+function isShiftHoliday(shiftKey, at) { const d = riyadhDateStr(at); return shiftHolidays.some(h => h.shift === shiftKey && h.date === d); }
+const NEXT_SHIFT = { morning: 'evening', evening: 'night', night: 'morning', manager: 'night' };
 function hmToMin(hm) { const [h, m] = String(hm).split(':').map(Number); return h * 60 + m; }
 function minToHm(min) { min = ((min % 1440) + 1440) % 1440; return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
 function withHours(t) { let d = hmToMin(t.end) - hmToMin(t.start); if (d <= 0) d += 1440; return { start: t.start, end: t.end, hours: d / 60 }; }
@@ -92,6 +98,8 @@ async function getSettings() {
     s = { ...DEFAULT_SETTINGS, ...(r.rows[0] ? r.rows[0].value : {}) };
   }
   if (s.shifts && typeof s.shifts === 'object') shiftOverrides = s.shifts;
+  if (s.shiftNames && typeof s.shiftNames === 'object') shiftNames = { ...DEFAULT_SHIFT_NAMES, ...s.shiftNames };
+  if (Array.isArray(s.shiftHolidays)) shiftHolidays = s.shiftHolidays;
   return s;
 }
 function testModeOn(s) { return !!(s.testUntil && Date.now() < new Date(s.testUntil).getTime()); }
@@ -139,6 +147,7 @@ async function addCheckin(c) {
   return r.rows[0];
 }
 async function listCheckins() {
+  await getSettings().catch(() => {});
   let rows;
   if (!pool) {
     const db = loadJson();
@@ -159,11 +168,16 @@ async function listCheckins() {
     const out = c.checked_out_at ? new Date(c.checked_out_at) : null;
     const durationMinutes = out ? Math.max(0, Math.round((Math.min(out, shiftEnd) - start) / 60000)) : null;
     const checkoutOpensAt = new Date(shiftEnd.getTime() - 10 * 60000);
+    // If the next shift is on holiday that day, no replacement is coming:
+    // the employee may check out at his shift end without waiting for anyone.
+    const nextShiftKey = c.shift === 'manager' && new Date(start.getTime() + 3 * 3600e3).getUTCDay() === 3 ? 'morning' : NEXT_SHIFT[c.shift];
+    const nextHoliday = isShiftHoliday(nextShiftKey, shiftEnd);
+    const nextArrived = !!next || nextHoliday;
     return { ...c, duration_minutes: durationMinutes, ended_at: out ? out.toISOString() : null,
       arrival_delta: arrivalDelta(c.shift, c.checked_at),
-      next_arrived: !!next, next_arrived_at: next ? new Date(next.checked_at).toISOString() : null,
+      next_arrived: nextArrived, next_holiday: nextHoliday, next_arrived_at: next ? new Date(next.checked_at).toISOString() : null,
       checkout_opens_at: checkoutOpensAt.toISOString(),
-      can_checkout: !!next && Date.now() >= checkoutOpensAt.getTime() };
+      can_checkout: nextArrived && Date.now() >= checkoutOpensAt.getTime() };
   });
 }
 
@@ -277,7 +291,7 @@ async function buildAttendanceExport(opts) {
       { v: i + 1, kind: 'num' },
       { v: c.employee_name, kind: 'text' },
       { v: c.mobile, kind: 'center' },
-      { v: SHIFTS[c.shift].label, kind: 'center' },
+      { v: shiftNames[c.shift] || SHIFTS[c.shift].label, kind: 'center' },
       { v: c.checked_at, kind: 'date' },
       { v: c.checked_at, kind: 'time' },
       { v: c.late_minutes || 0, kind: c.late_minutes > 0 ? 'late' : 'num' },
@@ -330,7 +344,7 @@ async function handler(req, res) {
   try {
     if (p === '/api/config' && req.method === 'GET') {
       const s = await getSettings();
-      return send(res, 200, { shifts: SHIFTS, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, shopLat: s.shopLat, shopLng: s.shopLng, adminConfigured: !!ADMIN_PASSWORD });
+      await getSettings().catch(() => {}); return send(res, 200, { shifts: SHIFTS, shiftNames, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, shopLat: s.shopLat, shopLng: s.shopLng, adminConfigured: !!ADMIN_PASSWORD });
     }
     if (p === '/api/register' && req.method === 'POST') {
       const { name, mobile } = await readBody(req);
@@ -366,6 +380,8 @@ async function handler(req, res) {
       const { shift, lat, lng, photo } = await readBody(req);
       if (!SHIFTS[shift]) return send(res, 400, { error: 'اختر الشفت' });
       if (isFridayMorningOff(shift)) return send(res, 403, { error: 'شفت الصباح يوم الجمعة إجازة' });
+      await getSettings().catch(() => {});
+      if (isShiftHoliday(shift, new Date())) return send(res, 403, { error: 'هذا الشفت إجازة اليوم' });
       if (shift === 'manager') {
         const riyadhDay = new Date(Date.now() + 3 * 3600e3).getUTCDay();
         if (riyadhDay !== 2 && riyadhDay !== 3) return send(res, 403, { error: 'شفت المدير الثلاثاء 2–9 والأربعاء 10 الليل–6 الفجر فقط' });
@@ -500,7 +516,7 @@ async function handler(req, res) {
       }
       if (p === '/api/admin/shifts' && req.method === 'GET') {
         await getSettings();
-        return send(res, 200, { shifts: { ...DEFAULT_SHIFT_TIMES, ...shiftOverrides } });
+        return send(res, 200, { shifts: { ...DEFAULT_SHIFT_TIMES, ...shiftOverrides }, shiftNames, shiftHolidays });
       }
       if (p === '/api/admin/shifts' && req.method === 'PUT') {
         const b = await readBody(req);
@@ -513,8 +529,36 @@ async function handler(req, res) {
           next[k] = { start: v.start, end: v.end };
         }
         const s = await getSettings(); s.shifts = next; shiftOverrides = next;
+        if (b.shiftNames && typeof b.shiftNames === 'object') {
+          const names = { ...DEFAULT_SHIFT_NAMES };
+          for (const k of Object.keys(DEFAULT_SHIFT_NAMES)) {
+            const v = String(b.shiftNames[k] || '').trim().slice(0, 40);
+            if (v) names[k] = v;
+          }
+          s.shiftNames = names; shiftNames = names;
+        }
         await setSettings(s);
-        return send(res, 200, { ok: true, shifts: next });
+        return send(res, 200, { ok: true, shifts: next, shiftNames });
+      }
+      if (p === '/api/admin/shift-holidays' && req.method === 'POST') {
+        const b = await readBody(req);
+        if (!DEFAULT_SHIFT_NAMES[b.shift] || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || ''))
+          return send(res, 400, { error: 'اختر الشفت ويوم الإجازة' });
+        const s = await getSettings();
+        const list = Array.isArray(s.shiftHolidays) ? s.shiftHolidays : [];
+        if (!list.some(h => h.shift === b.shift && h.date === b.date)) list.push({ shift: b.shift, date: b.date });
+        list.sort((a, b2) => a.date.localeCompare(b2.date));
+        s.shiftHolidays = list; shiftHolidays = list;
+        await setSettings(s);
+        return send(res, 200, { ok: true, shiftHolidays: list });
+      }
+      if (p === '/api/admin/shift-holidays' && req.method === 'DELETE') {
+        const b = await readBody(req);
+        const s = await getSettings();
+        const list = (Array.isArray(s.shiftHolidays) ? s.shiftHolidays : []).filter(h => !(h.shift === b.shift && h.date === b.date));
+        s.shiftHolidays = list; shiftHolidays = list;
+        await setSettings(s);
+        return send(res, 200, { ok: true, shiftHolidays: list });
       }
       if (p === '/api/admin/settings' && req.method === 'GET') { const s = await getSettings(); return send(res, 200, { ...s, testMode: testModeOn(s) }); }
       if (p === '/api/admin/settings' && req.method === 'PUT') {
