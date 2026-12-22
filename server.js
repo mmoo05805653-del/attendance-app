@@ -16,14 +16,29 @@ const SHIFTS = {
   manager: { label: 'شفت المدير', start: '14:00', end: '21:00', hours: 7 },
 };
 const GRACE_MINUTES = 15;
-// Friday: morning shift off; evening shift 12:50-21:50.
+// Editable shift times (admin panel); defaults above, overrides saved in settings.shifts.
+const DEFAULT_SHIFT_TIMES = {
+  morning: { start: '05:00', end: '14:00' },
+  evening: { start: '13:00', end: '22:00' },
+  night: { start: '21:00', end: '06:00' },
+  managerTue: { start: '14:00', end: '21:00' },
+  managerWed: { start: '22:00', end: '06:00' },
+};
+let shiftOverrides = {};
+function hmToMin(hm) { const [h, m] = String(hm).split(':').map(Number); return h * 60 + m; }
+function minToHm(min) { min = ((min % 1440) + 1440) % 1440; return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
+function withHours(t) { let d = hmToMin(t.end) - hmToMin(t.start); if (d <= 0) d += 1440; return { start: t.start, end: t.end, hours: d / 60 }; }
 function shiftTimes(shiftKey, at) {
   const riyadh = new Date(new Date(at).getTime() + 3 * 3600e3);
-  const isFriday = riyadh.getUTCDay() === 5;
-  if (isFriday && shiftKey === 'evening') return { start: '12:50', end: '21:50', hours: 9 };
-  // Manager shift: Tuesday 14:00-21:00, Wednesday 22:00-06:00.
-  if (shiftKey === 'manager' && riyadh.getUTCDay() === 3) return { start: '22:00', end: '06:00', hours: 8 };
-  return SHIFTS[shiftKey];
+  const day = riyadh.getUTCDay();
+  const times = { ...DEFAULT_SHIFT_TIMES, ...shiftOverrides };
+  if (shiftKey === 'manager') return withHours(day === 3 ? times.managerWed : times.managerTue);
+  // Friday: morning off; evening starts/ends 10 minutes earlier than usual.
+  if (day === 5 && shiftKey === 'evening') {
+    const e = times.evening;
+    return withHours({ start: minToHm(hmToMin(e.start) - 10), end: minToHm(hmToMin(e.end) - 10) });
+  }
+  return withHours(times[shiftKey] || DEFAULT_SHIFT_TIMES[shiftKey]);
 }
 function isFridayMorningOff(shiftKey, at = new Date()) {
   const riyadh = new Date(new Date(at).getTime() + 3 * 3600e3);
@@ -70,9 +85,14 @@ async function initDb() {
     AND c.checked_at < '2026-12-22T12:00:00Z'`);
 }
 async function getSettings() {
-  if (!pool) return { ...DEFAULT_SETTINGS, ...loadJson().settings };
-  const r = await pool.query("SELECT value FROM settings WHERE key='main'");
-  return { ...DEFAULT_SETTINGS, ...(r.rows[0] ? r.rows[0].value : {}) };
+  let s;
+  if (!pool) s = { ...DEFAULT_SETTINGS, ...loadJson().settings };
+  else {
+    const r = await pool.query("SELECT value FROM settings WHERE key='main'");
+    s = { ...DEFAULT_SETTINGS, ...(r.rows[0] ? r.rows[0].value : {}) };
+  }
+  if (s.shifts && typeof s.shifts === 'object') shiftOverrides = s.shifts;
+  return s;
 }
 function testModeOn(s) { return !!(s.testUntil && Date.now() < new Date(s.testUntil).getTime()); }
 async function setSettings(s) {
@@ -478,6 +498,24 @@ async function handler(req, res) {
         const { id } = await readBody(req);
         return send(res, 200, { ok: await unlinkEmployee(Number(id)) });
       }
+      if (p === '/api/admin/shifts' && req.method === 'GET') {
+        await getSettings();
+        return send(res, 200, { shifts: { ...DEFAULT_SHIFT_TIMES, ...shiftOverrides } });
+      }
+      if (p === '/api/admin/shifts' && req.method === 'PUT') {
+        const b = await readBody(req);
+        const valid = v => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+        const next = {};
+        for (const k of Object.keys(DEFAULT_SHIFT_TIMES)) {
+          const v = b && b.shifts && b.shifts[k];
+          if (!v || !valid(v.start) || !valid(v.end) || v.start === v.end)
+            return send(res, 400, { error: 'أدخل وقت بداية ونهاية صحيحين لكل شفت' });
+          next[k] = { start: v.start, end: v.end };
+        }
+        const s = await getSettings(); s.shifts = next; shiftOverrides = next;
+        await setSettings(s);
+        return send(res, 200, { ok: true, shifts: next });
+      }
       if (p === '/api/admin/settings' && req.method === 'GET') { const s = await getSettings(); return send(res, 200, { ...s, testMode: testModeOn(s) }); }
       if (p === '/api/admin/settings' && req.method === 'PUT') {
         const b = await readBody(req); const s = await getSettings();
@@ -506,6 +544,6 @@ async function handler(req, res) {
   }
 }
 
-initDb().then(() => {
+initDb().then(async () => { await getSettings().catch(() => {});
   http.createServer(handler).listen(PORT, () => console.log(`attendance-app on :${PORT} db=${pool ? 'postgres' : 'json-file'} admin=${ADMIN_PASSWORD ? 'set' : 'NOT SET'} export=${process.env.EXPORT_TOKEN ? 'set' : 'NOT SET'}`));
 }).catch(e => { console.error('DB init failed', e); process.exit(1); });

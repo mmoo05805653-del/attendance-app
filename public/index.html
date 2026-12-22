@@ -127,6 +127,12 @@ img.photo{width:44px;height:44px;object-fit:cover;border-radius:10px;cursor:zoom
         </div>
         <button class="ghost" id="tabEmployees">الموظفون</button>
         <div id="panelEmployees" class="hidden"><div id="employees"></div></div>
+        <button class="ghost" id="tabShifts">تعديل الشفتات</button>
+        <div id="panelShifts" class="hidden">
+        <div id="shiftRows"></div>
+        <button id="saveShiftsBtn">حفظ أوقات الشفتات</button>
+        <div class="msg" id="shiftsMsg"></div>
+        </div>
         <button class="ghost" id="tabManual">تحضير يدوي</button>
         <div id="panelManual" class="hidden">
         <div class="grid4">
@@ -175,6 +181,10 @@ function tickClock(){$('makkahClock').textContent='توقيت مكة: '+new Intl
 tickClock();setInterval(tickClock,1000);
 async function logout(){token='';localStorage.removeItem('deviceToken');try{await api('/api/admin/logout',{method:'POST'});}catch(e){}document.cookie='admin=; Path=/; Max-Age=0';location.reload();}
 $('logoutBtn').onclick=e=>{e.preventDefault();logout();};
+const SHIFT_ROWS=[['morning','صباح'],['evening','مساء'],['night','ليل'],['managerTue','مدير الثلاثاء'],['managerWed','مدير الأربعاء']];
+async function loadShifts(){try{const r=await api('/api/admin/shifts');$('shiftRows').innerHTML=SHIFT_ROWS.map(([k,label])=>`<div class="row" style="align-items:center"><span style="flex:1;text-align:right">${label}</span><input type="time" id="shift_${k}_start" value="${r.shifts[k].start}" style="flex:1"><input type="time" id="shift_${k}_end" value="${r.shifts[k].end}" style="flex:1"></div>`).join('');}catch(e){$('shiftsMsg').textContent=e.message;}}
+$('tabShifts').addEventListener('click',loadShifts);
+$('saveShiftsBtn').onclick=async()=>{const shifts={};for(const [k] of SHIFT_ROWS){shifts[k]={start:$('shift_'+k+'_start').value,end:$('shift_'+k+'_end').value};}try{await api('/api/admin/shifts',{method:'PUT',body:JSON.stringify({shifts})});$('shiftsMsg').textContent='انحفظت أوقات الشفتات، وتسري من الحين.';}catch(e){$('shiftsMsg').textContent=e.message;}};
 $('adminLogoutBtn').onclick=logout;
 $('registerBtn').onclick=async()=>{
   const v=$('regMobile').value.trim();
@@ -228,7 +238,7 @@ window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.
 window.delRecord=async id=>{if(!confirm('حذف هذا التحضير وصورته؟'))return;await api('/api/admin/record?id='+id,{method:'DELETE'});loadAdmin();};
 window.adminCheckout=async id=>{if(!confirm('تسجيل خروج هذا الموظف من حساب المدير؟'))return;try{await api('/api/admin/checkout',{method:'POST',body:JSON.stringify({id})});loadAdmin();}catch(e){alert(e.message);}};
 window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' وكل تحضيراته نهائيًا؟'))return;await api('/api/admin/employee?id='+id,{method:'DELETE'});loadAdmin();};
-[['tabSettings','panelSettings'],['tabManual','panelManual'],['tabRecords','panelRecords'],['tabEmployees','panelEmployees']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelSettings','panelManual','panelRecords','panelEmployees'].forEach(x=>$(x).classList.add('hidden'));if(was)el.classList.remove('hidden');};});
+[['tabSettings','panelSettings'],['tabManual','panelManual'],['tabRecords','panelRecords'],['tabEmployees','panelEmployees'],['tabShifts','panelShifts']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelSettings','panelManual','panelRecords','panelEmployees','panelShifts'].forEach(x=>$(x).classList.add('hidden'));if(was)el.classList.remove('hidden');};});
 $('recordsDay').onchange=renderRecords;
 $('recordsRange').onchange=()=>{$('recordsDay').value='';if($('recordsRange').value==='export'){location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');}renderRecords();};
 $('manualAddBtn').onclick=async()=>{try{const inn=$('manualIn').value,out=$('manualOut').value;if(!inn)throw new Error('اختر تاريخ ووقت الدخول');await api('/api/admin/manual-record',{method:'POST',body:JSON.stringify({employee_id:Number($('manualEmp').value),shift:$('manualShift').value,checked_at:inn+':00+03:00',checked_out_at:out?out+':00+03:00':null})});showMsg($('manualMsg'),'تمت إضافة التحضير',true);loadAdmin();}catch(e){showMsg($('manualMsg'),e.message,false);}};
