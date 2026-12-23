@@ -342,9 +342,10 @@ async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
   try {
+    if (p === '/api/time' && req.method === 'GET') return send(res, 200, { serverTime: Date.now() });
     if (p === '/api/config' && req.method === 'GET') {
       const s = await getSettings();
-      await getSettings().catch(() => {}); return send(res, 200, { shifts: SHIFTS, shiftNames, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, shopLat: s.shopLat, shopLng: s.shopLng, adminConfigured: !!ADMIN_PASSWORD });
+      await getSettings().catch(() => {}); return send(res, 200, { serverTime: Date.now(), shifts: SHIFTS, shiftNames, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, shopLat: s.shopLat, shopLng: s.shopLng, adminConfigured: !!ADMIN_PASSWORD });
     }
     if (p === '/api/register' && req.method === 'POST') {
       const { name, mobile } = await readBody(req);
