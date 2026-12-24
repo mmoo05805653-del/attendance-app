@@ -170,10 +170,13 @@ img.photo{width:44px;height:44px;object-fit:cover;border-radius:10px;cursor:zoom
 <script>
 const $=id=>document.getElementById(id);
 // Authoritative time: server clock (Makkah GMT+3), never the phone clock.
-let timeOffset=0;
-function serverNow(){return new Date(Date.now()+timeOffset);}
-async function syncTime(){try{const t0=Date.now();const r=await fetch('/api/time');const d=await r.json();timeOffset=d.serverTime+Math.round((Date.now()-t0)/2)-Date.now();}catch(e){}}
-syncTime();setInterval(syncTime,60000);
+// Elapsed time comes from performance.now() (monotonic), so changing the
+// phone clock after sync cannot move the displayed Makkah time at all.
+let serverBase=null,perfBase=0;
+function setServerTime(serverTime,rtt=0){serverBase=serverTime+Math.round(rtt/2);perfBase=performance.now();}
+function serverNow(){return serverBase===null?new Date():new Date(serverBase+(performance.now()-perfBase));}
+async function syncTime(){try{const t0=performance.now();const r=await fetch('/api/time',{cache:'no-store'});const d=await r.json();setServerTime(d.serverTime,performance.now()-t0);tickClock();}catch(e){}}
+syncTime();setInterval(syncTime,30000);
 let token=localStorage.getItem('deviceToken')||'';
 let coords=null, photoData='';
 function showMsg(el,text,ok){el.textContent=text;el.className='msg '+(ok?'ok':'err');}
@@ -188,14 +191,14 @@ async function init(){
   if(token){try{const d=await api('/api/me');$('empName').textContent=d.employee.name;$('registerCard').classList.add('hidden');$('checkinCard').classList.remove('hidden');loadMyRecords();}catch(e){token='';localStorage.removeItem('deviceToken');}}
 }
 init();
-function tickClock(){$('makkahClock').textContent='توقيت مكة: '+new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',weekday:'long',year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(serverNow());}
+function tickClock(){if(serverBase===null){$('makkahClock').textContent='توقيت مكة: جاري المزامنة…';return;}$('makkahClock').textContent='توقيت مكة: '+new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',weekday:'long',year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(serverNow());}
 tickClock();setInterval(tickClock,1000);
 async function logout(){token='';localStorage.removeItem('deviceToken');try{await api('/api/admin/logout',{method:'POST'});}catch(e){}document.cookie='admin=; Path=/; Max-Age=0';location.reload();}
 $('logoutBtn').onclick=e=>{e.preventDefault();logout();};
 const SHIFT_ROWS=[['morning','morning'],['evening','evening'],['night','night'],['managerTue','manager'],['managerWed','manager']];
 let SHIFT_NAMES={morning:'شفت الصباح',evening:'شفت المساء',night:'شفت الليل',manager:'شفت المدير'};
 function applyShiftNames(){const sel=$('shift');[...sel.options].forEach(o=>{if(SHIFT_NAMES[o.value])o.textContent=o.value==='manager'?SHIFT_NAMES.manager+' (الثلاثاء 2–9، الأربعاء 10–6)':SHIFT_NAMES[o.value];});const ms=$('manualShift');[...ms.options].forEach(o=>{if(SHIFT_NAMES[o.value])o.textContent=SHIFT_NAMES[o.value].replace(/^شفت /,'');});}
-fetch('/api/config').then(r=>r.json()).then(d=>{if(d.serverTime)timeOffset=d.serverTime-Date.now();if(d.shiftNames){SHIFT_NAMES={...SHIFT_NAMES,...d.shiftNames};applyShiftNames();}}).catch(()=>{});
+fetch('/api/config',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(d.serverTime&&serverBase===null)setServerTime(d.serverTime);if(d.shiftNames){SHIFT_NAMES={...SHIFT_NAMES,...d.shiftNames};applyShiftNames();}}).catch(()=>{});
 const DAY_NAMES=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
 function renderHolidays(list){const names={morning:'صباح',evening:'مساء',night:'ليل',manager:'مدير'};list=(list||[]).filter(h=>Number.isInteger(h.day));$('holidayList').innerHTML=list.length?list.map(h=>`<div class="row" style="align-items:center"><span style="flex:2;text-align:right">إجازة ${names[h.shift]||h.shift} — كل ${DAY_NAMES[h.day]}</span><button class="ghost mini" style="flex:1" onclick="delHoliday('${h.shift}',${h.day})">حذف</button></div>`).join(''):'<div class="sub">لا إجازات شفتات مضبوطة.</div>';}
 async function delHoliday(shift,day){try{const r=await api('/api/admin/shift-holidays',{method:'DELETE',body:JSON.stringify({shift,day})});renderHolidays(r.shiftHolidays);}catch(e){$('shiftsMsg').textContent=e.message;}}
