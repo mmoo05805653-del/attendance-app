@@ -81,10 +81,6 @@ async function initDb() {
     lat DOUBLE PRECISION, lng DOUBLE PRECISION, distance_m DOUBLE PRECISION,
     late_minutes INT DEFAULT 0, photo_data TEXT, is_test BOOLEAN DEFAULT false)`);
   await pool.query(`CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value JSONB)`);
-  await pool.query(`CREATE TABLE IF NOT EXISTS pager_orders(
-    id SERIAL PRIMARY KEY, code TEXT UNIQUE NOT NULL, order_no TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'waiting', created_at TIMESTAMPTZ DEFAULT now(),
-    ready_at TIMESTAMPTZ, done_at TIMESTAMPTZ, rating INT, note TEXT)`);
   await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ`);
   await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checkout_photo TEXT`);
   // One-time fix 2026-12-22: Mohamed's Tuesday check-in was recorded as evening (13:00)
@@ -352,70 +348,6 @@ async function handler(req, res) {
       await getSettings().catch(() => {}); return send(res, 200, { serverTime: Date.now(), shifts: SHIFTS, shiftNames, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, shopLat: s.shopLat, shopLng: s.shopLng, theme: s.theme || null, adminConfigured: !!ADMIN_PASSWORD });
     }
 
-    // ---------- pager (customer call system, main branch) ----------
-    if (p.startsWith('/api/pager/')) {
-      const staffOk = async () => {
-        if (isAdmin(req)) return true;
-        const token = (req.headers.authorization || '').replace('Bearer ', '');
-        return !!(token && await findEmployeeByTokenHash(sha256(token)));
-      };
-      const listPager = async () => {
-        if (!pool) { const db = loadJson(); db.pager = db.pager || []; return db.pager; }
-        return (await pool.query("SELECT * FROM pager_orders WHERE created_at > now() - interval '12 hours' ORDER BY created_at DESC")).rows;
-      };
-      if (p === '/api/pager/orders' && req.method === 'GET') {
-        if (!await staffOk()) return send(res, 401, { error: 'سجّل دخولك كموظف أولًا' });
-        const rows = (await listPager()).filter(r => r.status !== 'done');
-        return send(res, 200, { orders: rows.map(r => ({ code: r.code, order_no: r.order_no, status: r.status, created_at: r.created_at, ready_at: r.ready_at })) });
-      }
-      if (p === '/api/pager/orders' && req.method === 'POST') {
-        if (!await staffOk()) return send(res, 401, { error: 'سجّل دخولك كموظف أولًا' });
-        const { order_no } = await readBody(req);
-        const no = String(order_no || '').trim().slice(0, 12);
-        if (!no) return send(res, 400, { error: 'أدخل رقم الطلب' });
-        const code = crypto.randomBytes(4).toString('hex');
-        if (!pool) { const db = loadJson(); db.pager = db.pager || []; db.pager.unshift({ code, order_no: no, status: 'waiting', created_at: new Date().toISOString() }); saveJson(); }
-        else await pool.query('INSERT INTO pager_orders(code,order_no) VALUES($1,$2)', [code, no]);
-        return send(res, 200, { ok: true, code, order_no: no });
-      }
-      const mAct = p.match(/^\/api\/pager\/orders\/([a-f0-9]+)\/(ready|done)$/);
-      if (mAct && req.method === 'POST') {
-        if (!await staffOk()) return send(res, 401, { error: 'سجّل دخولك كموظف أولًا' });
-        const [, code, act] = mAct;
-        if (!pool) { const db = loadJson(); const o = (db.pager || []).find(x => x.code === code); if (!o) return send(res, 404, { error: 'الطلب غير موجود' }); o.status = act; if (act === 'ready') o.ready_at = new Date().toISOString(); else o.done_at = new Date().toISOString(); saveJson(); }
-        else {
-          const r = act === 'ready'
-            ? await pool.query("UPDATE pager_orders SET status='ready', ready_at=now() WHERE code=$1 RETURNING code", [code])
-            : await pool.query("UPDATE pager_orders SET status='done', done_at=now() WHERE code=$1 RETURNING code", [code]);
-          if (!r.rowCount) return send(res, 404, { error: 'الطلب غير موجود' });
-        }
-        return send(res, 200, { ok: true });
-      }
-      if (p === '/api/pager/join' && req.method === 'POST') {
-        const { order_no } = await readBody(req);
-        const no = String(order_no || '').trim();
-        const rows = await listPager();
-        const o = rows.find(r => String(r.order_no) === no && r.status !== 'done');
-        if (!o) return send(res, 404, { error: 'ما لقينا طلبًا بهذا الرقم، تأكد من الرقم عند الكاشير' });
-        return send(res, 200, { code: o.code, order_no: o.order_no, status: o.status });
-      }
-      const mStatus = p.match(/^\/api\/pager\/status\/([a-f0-9]+)$/);
-      if (mStatus && req.method === 'GET') {
-        const rows = await listPager();
-        const o = rows.find(r => r.code === mStatus[1]);
-        if (!o) return send(res, 404, { error: 'الطلب غير موجود' });
-        return send(res, 200, { order_no: o.order_no, status: o.status, created_at: o.created_at, ready_at: o.ready_at || null });
-      }
-      const mRate = p.match(/^\/api\/pager\/rate\/([a-f0-9]+)$/);
-      if (mRate && req.method === 'POST') {
-        const { rating, note } = await readBody(req);
-        const stars = Math.max(1, Math.min(5, parseInt(rating) || 0));
-        if (!pool) { const db = loadJson(); const o = (db.pager || []).find(x => x.code === mRate[1]); if (o) { o.rating = stars; o.note = String(note || '').slice(0, 300); saveJson(); } }
-        else await pool.query('UPDATE pager_orders SET rating=$1, note=$2 WHERE code=$3', [stars, String(note || '').slice(0, 300), mRate[1]]);
-        return send(res, 200, { ok: true });
-      }
-      return send(res, 404, { error: 'not found' });
-    }
     if (p === '/api/register' && req.method === 'POST') {
       const { name, mobile } = await readBody(req);
       const mob = normalizeMobile(mobile);
