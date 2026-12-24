@@ -345,7 +345,7 @@ async function handler(req, res) {
     if (p === '/api/time' && req.method === 'GET') return send(res, 200, { serverTime: Date.now() });
     if (p === '/api/config' && req.method === 'GET') {
       const s = await getSettings();
-      await getSettings().catch(() => {}); return send(res, 200, { serverTime: Date.now(), shifts: SHIFTS, shiftNames, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, shopLat: s.shopLat, shopLng: s.shopLng, adminConfigured: !!ADMIN_PASSWORD });
+      await getSettings().catch(() => {}); return send(res, 200, { serverTime: Date.now(), shifts: SHIFTS, shiftNames, graceMinutes: GRACE_MINUTES, radiusMeters: s.radiusMeters, shopLat: s.shopLat, shopLng: s.shopLng, theme: s.theme || null, adminConfigured: !!ADMIN_PASSWORD });
     }
     if (p === '/api/register' && req.method === 'POST') {
       const { name, mobile } = await readBody(req);
@@ -569,6 +569,12 @@ async function handler(req, res) {
         if (typeof b.radiusMeters === 'number' && b.radiusMeters >= 5 && b.radiusMeters <= 500) s.radiusMeters = b.radiusMeters;
         if (b.testMode === true) s.testUntil = new Date(Date.now() + 2 * 3600e3).toISOString();
         if (b.testMode === false) s.testUntil = null;
+        if (b.theme && typeof b.theme === 'object') {
+          const keys = ['header','logo','headerText','accent','paper','card','ink','muted','heading','line','btn','btnText','inputBg'];
+          const theme = {};
+          for (const k of keys) if (/^#[0-9a-fA-F]{6}$/.test(b.theme[k] || '')) theme[k] = b.theme[k].toLowerCase();
+          if (Object.keys(theme).length) s.theme = theme;
+        }
         await setSettings(s); return send(res, 200, { ...s, testMode: testModeOn(s) });
       }
       if (p === '/api/admin/export.xlsx' && req.method === 'GET') {
