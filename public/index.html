@@ -16,7 +16,11 @@
 *{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
 body{margin:0;background:var(--paper);color:var(--ink);min-height:100vh}
 header{text-align:center;background:var(--green);padding:16px 12px 14px;border-bottom:4px solid var(--beige)}
-header img{width:118px;height:70px;object-fit:cover;object-position:center;border-radius:8px;display:block;margin:0 auto}
+.logo-crop{width:196px;height:137px;overflow:hidden;margin:0 auto;direction:ltr}
+.logo-crop img{width:505px;max-width:none;position:relative;left:-163px;top:-408px;display:block}
+footer{background:var(--green);border-top:4px solid var(--beige);padding:18px 12px 22px;margin-top:8px}
+.tagline-crop{width:230px;height:97px;overflow:hidden;margin:0 auto;direction:ltr}
+.tagline-crop img{width:490px;max-width:none;position:relative;left:-137px;top:-530px;display:block}
 h1{color:var(--beige);margin:8px 0 0;font-size:21px;font-weight:800}
 h2{color:var(--green);font-size:17px;margin:4px 0 10px}
 .sub{color:var(--muted);font-size:13px;line-height:1.7}
@@ -65,7 +69,7 @@ button{transition:background .15s ease,transform .1s ease,opacity .15s ease}
 </head>
 <body>
 <header>
-  <img src="/logo.jpg" alt="UP">
+  <div class="logo-crop"><img src="/logo.jpg" alt="UP"></div>
   <h1>تحضير موظفي الرصيفة</h1>
 </header>
 <main>
@@ -176,6 +180,7 @@ button{transition:background .15s ease,transform .1s ease,opacity .15s ease}
       </div>
   </section>
 </main>
+<footer><div class="tagline-crop"><img src="/logo.jpg" alt="Never stop cooking"></div></footer>
 <div id="lightbox" onclick="this.style.display='none'"><img id="lightboxImg" alt="صورة التحضير"><div class="cap" id="lightboxCap"></div></div>
 <script>
 const $=id=>document.getElementById(id);
