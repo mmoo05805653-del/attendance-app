@@ -57,6 +57,8 @@ img.photo{width:44px;height:44px;object-fit:cover;border-radius:8px;cursor:zoom-
 #lightbox img{max-width:100%;max-height:90vh;border-radius:8px}
 #lightbox .cap{position:absolute;bottom:18px;right:0;left:0;text-align:center;color:#fff}
 .hidden{display:none}
+#adminCard{position:relative}
+#adminSettingsBtn{position:absolute;top:12px;left:12px;width:auto;height:34px;padding:0 14px;margin-top:0;font-size:14px}
 .row{display:flex;gap:10px}.row>*{flex:1 1 0;min-width:0;box-sizing:border-box}
 .badge{background:var(--accent);color:var(--header);border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700}
 .animating{overflow:hidden;transition:height .3s ease,opacity .3s ease}
@@ -129,6 +131,7 @@ button{transition:background .15s ease,transform .1s ease,opacity .15s ease}
   </section>
 
   <section class="card hidden" id="adminCard">
+      <button class="ghost" id="adminSettingsBtn" aria-expanded="false" aria-controls="adminSettingsSections">إعدادات</button>
       <div id="adminPanel">
         <h2>الإدارة والسجلات</h2>
         <div id="summary" class="sub"></div>
@@ -145,6 +148,7 @@ button{transition:background .15s ease,transform .1s ease,opacity .15s ease}
         </div>
         <button class="ghost" id="tabEmployees">الموظفون</button>
         <div id="panelEmployees" class="hidden"><div id="employees"></div></div>
+        <div id="adminSettingsSections" class="hidden">
         <button class="ghost" id="tabShifts">تعديل الشفتات</button>
         <div id="panelShifts" class="hidden">
         <div id="shiftRows"></div>
@@ -191,6 +195,7 @@ button{transition:background .15s ease,transform .1s ease,opacity .15s ease}
         <div class="msg" id="themeMsg"></div>
         </div>
         <button class="ghost" id="adminLogoutBtn">تسجيل خروج</button>
+        </div>
         </div>
       </div>
   </section>
@@ -286,6 +291,7 @@ $('tabShifts').addEventListener('click',loadShifts);
 $('saveShiftsBtn').onclick=async()=>{const shifts={};for(const [k] of SHIFT_ROWS){shifts[k]={start:$('shift_'+k+'_start').value,end:$('shift_'+k+'_end').value};}const shiftNames={morning:$('shiftName_morning').value,evening:$('shiftName_evening').value,night:$('shiftName_night').value,manager:$('shiftName_managerTue').value};try{const r=await api('/api/admin/shifts',{method:'PUT',body:JSON.stringify({shifts,shiftNames})});if(r.shiftNames){SHIFT_NAMES={...SHIFT_NAMES,...r.shiftNames};applyShiftNames();}$('shiftsMsg').textContent='انحفظت أسماء وأوقات الشفتات، وتسري من الحين.';}catch(e){$('shiftsMsg').textContent=e.message;}};
 $('addHolidayBtn').onclick=async()=>{const shift=$('holidayShift').value,day=Number($('holidayDay').value);try{const r=await api('/api/admin/shift-holidays',{method:'POST',body:JSON.stringify({shift,day})});renderHolidays(r.shiftHolidays);$('shiftsMsg').textContent='انضافت الإجازة. الموظف اللي قبلها يقدر يطلع بنهاية دوامه حتى لو ما حضر أحد بعده.';}catch(e){$('shiftsMsg').textContent=e.message;}};
 $('adminLogoutBtn').onclick=logout;
+$('adminSettingsBtn').onclick=()=>{const el=$('adminSettingsSections');const show=el.classList.contains('hidden');slideToggle(el,show);$('adminSettingsBtn').setAttribute('aria-expanded',show?'true':'false');};
 $('registerBtn').onclick=async()=>{
   const v=$('regMobile').value.trim();
   if(!/^05\d{8}$/.test(v.replace(/[\s-]/g,''))){
