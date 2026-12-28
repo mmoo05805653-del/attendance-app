@@ -351,6 +351,97 @@ function exportTokenStatus(req) {
   return crypto.timingSafeEqual(a, b) ? 'ok' : 'unauthorized';
 }
 
+// ---------- manager notification events (polled by an external script) ----------
+// Derived read-only from checkins/employee_requests; no extra table, so it
+// also covers events recorded before this endpoint existed. Protected by the
+// same EXPORT_TOKEN header as the export endpoint. The poller stores the
+// returned `cursor` and passes it back as ?cursor=... to get only newer
+// events, ordered oldest first. ?since=<ISO time> works as a bootstrap.
+const EVENT_RANK = { checkin: 0, checkout: 1, request: 2 };
+function eventMessage(type, firstName) {
+  if (type === 'checkin') return `حضر الموظف ${firstName}`;
+  if (type === 'checkout') return `خرج الموظف ${firstName}`;
+  return `جاك طلب من الموظف ${firstName}`;
+}
+function shapeEvent(r) {
+  const at = new Date(r.at).toISOString();
+  const name = String(r.employee_name || '').trim();
+  const firstName = name.split(/\s+/)[0] || name;
+  const ev = {
+    id: `${r.type}-${r.ref_id}`,
+    type: r.type,
+    employee_id: r.employee_id,
+    employee_name: name,
+    first_name: firstName,
+    at,
+    message: eventMessage(r.type, firstName),
+    cursor: `${at}|${EVENT_RANK[r.type]}|${r.ref_id}`,
+  };
+  if (r.shift) ev.shift = r.shift;
+  if (r.type === 'request') {
+    ev.request_type = r.request_type || null;
+    ev.request_subtype = r.request_subtype || null;
+    ev.request_status = r.request_status || null;
+  }
+  return ev;
+}
+function parseEventCursor(raw, sinceRaw) {
+  if (raw) {
+    const m = /^(.+)\|([012])\|(\d+)$/.exec(String(raw));
+    if (m && !isNaN(new Date(m[1]))) return { at: new Date(m[1]).toISOString(), rank: Number(m[2]), id: Number(m[3]) };
+    return null;
+  }
+  if (sinceRaw) {
+    const d = new Date(sinceRaw);
+    if (!isNaN(d)) return { at: d.toISOString(), rank: 2, id: Number.MAX_SAFE_INTEGER };
+    return null;
+  }
+  return { at: new Date(0).toISOString(), rank: -1, id: 0 };
+}
+async function listEvents(cursor, limit) {
+  let rows;
+  if (!pool) {
+    const db = loadJson();
+    const nameOf = id => (db.employees.find(e => e.id === id) || {}).name || '';
+    rows = [];
+    for (const c of db.checkins) {
+      if (c.is_test) continue;
+      rows.push({ type: 'checkin', ref_id: c.id, employee_id: c.employee_id, employee_name: nameOf(c.employee_id), at: c.checked_at, shift: c.shift });
+      if (c.checked_out_at) rows.push({ type: 'checkout', ref_id: c.id, employee_id: c.employee_id, employee_name: nameOf(c.employee_id), at: c.checked_out_at, shift: c.shift });
+    }
+    for (const r of (Array.isArray(db.requests) ? db.requests : [])) {
+      rows.push({ type: 'request', ref_id: r.id, employee_id: r.employee_id, employee_name: nameOf(r.employee_id), at: r.created_at, request_type: r.type, request_subtype: r.subtype, request_status: r.status });
+    }
+    rows = rows.filter(r => {
+      const t = new Date(r.at).getTime(), ct = new Date(cursor.at).getTime();
+      if (t !== ct) return t > ct;
+      if (EVENT_RANK[r.type] !== cursor.rank) return EVENT_RANK[r.type] > cursor.rank;
+      return r.ref_id > cursor.id;
+    }).sort((a, b) => new Date(a.at) - new Date(b.at) || EVENT_RANK[a.type] - EVENT_RANK[b.type] || a.ref_id - b.ref_id)
+      .slice(0, limit);
+  } else {
+    rows = (await pool.query(`
+      SELECT * FROM (
+        SELECT 'checkin' AS type, c.id AS ref_id, c.employee_id, e.name AS employee_name,
+               c.checked_at AS at, c.shift, NULL AS request_type, NULL AS request_subtype, NULL AS request_status
+          FROM checkins c JOIN employees e ON e.id=c.employee_id
+         WHERE NOT COALESCE(c.is_test,false)
+        UNION ALL
+        SELECT 'checkout', c.id, c.employee_id, e.name, c.checked_out_at, c.shift, NULL, NULL, NULL
+          FROM checkins c JOIN employees e ON e.id=c.employee_id
+         WHERE NOT COALESCE(c.is_test,false) AND c.checked_out_at IS NOT NULL
+        UNION ALL
+        SELECT 'request', r.id, r.employee_id, e.name, r.created_at, NULL, r.type, r.subtype, r.status
+          FROM employee_requests r JOIN employees e ON e.id=r.employee_id
+      ) ev
+      WHERE (ev.at, CASE ev.type WHEN 'checkin' THEN 0 WHEN 'checkout' THEN 1 ELSE 2 END, ev.ref_id)
+            > ($1::timestamptz, $2::int, $3::bigint)
+      ORDER BY ev.at, CASE ev.type WHEN 'checkin' THEN 0 WHEN 'checkout' THEN 1 ELSE 2 END, ev.ref_id
+      LIMIT $4`, [cursor.at, cursor.rank, cursor.id, limit])).rows;
+  }
+  return rows.map(shapeEvent);
+}
+
 // Build the .xlsx attendance workbook for a Gregorian month (YYYY-MM) or all records.
 async function buildAttendanceExport(opts) {
   const { month = '', date = '' } = typeof opts === 'string' ? { month: opts } : (opts || {});
@@ -527,6 +618,23 @@ async function handler(req, res) {
       if (!pool) { const db = loadJson(); const c = db.checkins.find(x => x.id === open.id); c.checked_out_at = nowIso; c.checkout_photo = photo; saveJson(); }
       else await pool.query('UPDATE checkins SET checked_out_at=now(), checkout_photo=$1 WHERE id=$2', [photo, open.id]);
       return send(res, 200, { ok: true, checked_out_at: nowIso });
+    }
+    if (p === '/api/events' && req.method === 'GET') {
+      const status = exportTokenStatus(req);
+      if (status === 'not-configured') return send(res, 503, { error: 'الأحداث غير مهيأة' });
+      if (status !== 'ok') return send(res, 401, { error: 'غير مصرّح' });
+      const cursor = parseEventCursor(url.searchParams.get('cursor'), url.searchParams.get('since'));
+      if (!cursor) return send(res, 400, { error: 'cursor أو since غير صحيح' });
+      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 100));
+      const events = await listEvents(cursor, limit);
+      return send(res, 200, {
+        ok: true,
+        server_time: new Date().toISOString(),
+        count: events.length,
+        events,
+        cursor: events.length ? events[events.length - 1].cursor
+          : (url.searchParams.get('cursor') || `${cursor.at}|${cursor.rank}|${cursor.id}`),
+      });
     }
     if (p === '/api/export.xlsx' && req.method === 'GET') {
       const status = exportTokenStatus(req);
