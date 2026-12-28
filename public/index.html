@@ -58,7 +58,8 @@ img.photo{width:44px;height:44px;object-fit:cover;border-radius:8px;cursor:zoom-
 #lightbox .cap{position:absolute;bottom:18px;right:0;left:0;text-align:center;color:#fff}
 .hidden{display:none}
 #adminCard,#checkinCard{position:relative}
-#adminSettingsBtn,#empSettingsBtn{position:absolute;top:12px;left:12px;width:auto;height:34px;padding:0 14px;margin-top:0;font-size:14px}
+#adminSettingsBtn{position:absolute;top:12px;left:12px;width:auto;height:34px;padding:0 14px;margin-top:0;font-size:14px}
+#empSettingsBtn{display:block;width:auto;height:34px;padding:0 14px;margin:12px auto 0 0;font-size:14px}
 .row{display:flex;gap:10px}.row>*{flex:1 1 0;min-width:0;box-sizing:border-box}
 .badge{background:var(--accent);color:var(--header);border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700}
 .animating{overflow:hidden;transition:height .3s ease,opacity .3s ease}
@@ -89,31 +90,7 @@ button{transition:background .15s ease,transform .1s ease,opacity .15s ease}
   </section>
 
   <section class="card hidden" id="checkinCard">
-    <button class="ghost" id="empSettingsBtn" aria-expanded="false" aria-controls="empSettingsPanel">إعدادات</button>
     <h2>أهلًا <span id="empName"></span></h2>
-    <div id="empSettingsPanel" class="hidden">
-    <h2 style="margin-top:26px">تحضيراتي</h2>
-    <div class="row" style="align-items:stretch">
-    <select id="myRange" style="flex:1;min-width:0;box-sizing:border-box;height:40px;padding:6px 10px;font-size:14px">
-      <option value="shift">الوردية</option>
-      <option value="week">آخر أسبوع</option>
-      <option value="month">آخر شهر</option>
-      <option value="calendar">التقويم</option>
-    </select>
-    <input id="myDay" type="date" class="hidden" style="flex:1;min-width:0;box-sizing:border-box;height:40px;padding:6px 10px;font-size:14px">
-    </div>
-    <div class="row" style="margin-top:10px">
-      <div style="flex:1;min-width:0;box-sizing:border-box;height:40px;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;border:1px solid #e5484d;border-radius:9px;text-align:center;color:#e5484d;font-size:13px">دقائق التأخير: <b id="myLateTotal">0</b></div>
-      <div style="flex:1;min-width:0;box-sizing:border-box;height:40px;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;border:1px solid #2fbf71;border-radius:9px;text-align:center;color:#2fbf71;font-size:13px">دقائق الحضور المبكر: <b id="myEarlyTotal">0</b></div>
-    </div>
-    <div id="myRecords" class="sub">جارٍ التحميل…</div>
-    <div style="text-align:center;margin-top:26px"><a href="#" id="logoutBtn" style="color:#e5484d;font-size:13px;text-decoration:none">تسجيل خروج</a></div>
-    <h2 style="margin-top:26px">الثيمات</h2>
-    <div class="sub">تغيير الثيم هنا لجهازك بس، ما يغيّر ثيم الكل.</div>
-    <div class="preset-row" id="empThemePresets"></div>
-    <div class="msg" id="empThemeMsg"></div>
-    </div>
-
     <select id="shift">
       <option value="">اختر الشفت</option>
       <option value="morning">شفت الصباح</option>
@@ -164,6 +141,33 @@ button{transition:background .15s ease,transform .1s ease,opacity .15s ease}
     <div id="myRequests" class="sub">جارٍ التحميل…</div>
     </div>
     
+    <div id="empSettingsPanel" class="hidden">
+    <button class="ghost" id="tabEmpRecords" aria-expanded="false" aria-controls="panelEmpRecords">تحضيراتي</button>
+    <div id="panelEmpRecords" class="hidden">
+    <div class="row" style="align-items:stretch">
+    <select id="myRange" style="flex:1;min-width:0;box-sizing:border-box;height:40px;padding:6px 10px;font-size:14px">
+      <option value="shift">الوردية</option>
+      <option value="week">آخر أسبوع</option>
+      <option value="month">آخر شهر</option>
+      <option value="calendar">التقويم</option>
+    </select>
+    <input id="myDay" type="date" class="hidden" style="flex:1;min-width:0;box-sizing:border-box;height:40px;padding:6px 10px;font-size:14px">
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div style="flex:1;min-width:0;box-sizing:border-box;height:40px;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;border:1px solid #e5484d;border-radius:9px;text-align:center;color:#e5484d;font-size:13px">دقائق التأخير: <b id="myLateTotal">0</b></div>
+      <div style="flex:1;min-width:0;box-sizing:border-box;height:40px;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;border:1px solid #2fbf71;border-radius:9px;text-align:center;color:#2fbf71;font-size:13px">دقائق الحضور المبكر: <b id="myEarlyTotal">0</b></div>
+    </div>
+    <div id="myRecords" class="sub">جارٍ التحميل…</div>
+    </div>
+    <button class="ghost" id="tabEmpTheme" aria-expanded="false" aria-controls="panelEmpTheme">الثيمات</button>
+    <div id="panelEmpTheme" class="hidden">
+    <div class="sub">تغيير الثيم هنا لجهازك بس، ما يغيّر ثيم الكل.</div>
+    <div class="preset-row" id="empThemePresets"></div>
+    <div class="msg" id="empThemeMsg"></div>
+    </div>
+    <button class="ghost" id="logoutBtn" style="color:#e5484d">تسجيل خروج</button>
+    </div>
+    <button class="ghost" id="empSettingsBtn" aria-expanded="false" aria-controls="empSettingsPanel">إعدادات</button>
   </section>
 
   <section class="card hidden" id="adminCard">
@@ -364,6 +368,7 @@ async function loadMyRecords(){try{const {records}=await api('/api/my-records');
 function renderMy(){const records=myAll;const open=records.find(r=>!r.checked_out_at);openRecord=open||null;checkedInShift=open?open.shift:'';canCheckout=!!(open&&open.can_checkout);const finished=!open?records.find(r=>r.checked_out_at&&serverNow().getTime()-new Date(r.checked_out_at).getTime()<=12*3600e3):null;completedShift=finished?finished.shift:'';completedOutAt=finished?finished.checked_out_at:'';updateBtn();const range=$('myRange').value,now=serverNow().getTime(),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(serverNow());const shown=range==='calendar'&&$('myDay').value?records.filter(r=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(r.checked_at))===$('myDay').value):range==='week'?records.filter(r=>now-new Date(r.checked_at).getTime()<=7*864e5):range==='month'?records.filter(r=>now-new Date(r.checked_at).getTime()<=30*864e5):records.filter(r=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(r.checked_at))===today);$('myLateTotal').textContent=shown.reduce((a,r)=>a+Math.max(0,r.arrival_delta-15),0);$('myEarlyTotal').textContent=shown.reduce((a,r)=>a+Math.max(0,-r.arrival_delta),0);$('myRecords').innerHTML=shown.length?'<table><tr><th>الصورة</th><th>الشفت</th><th>التحضير</th><th>الخروج</th><th>الحضور</th></tr>'+shown.map(r=>`<tr><td><div style="display:flex;gap:8px">${r.photo_data?`<figure style="margin:0;text-align:center"><img class="photo" src="${r.photo_data}" alt="صورة الدخول" title="اضغط للتكبير" onclick="showPhoto(this)"><figcaption style="font-size:12px">دخول</figcaption></figure>`:'<span>لا صورة دخول</span>'}${r.checkout_photo?`<figure style="margin:0;text-align:center"><img class="photo" src="${r.checkout_photo}" alt="صورة الخروج" title="اضغط للتكبير" onclick="showPhoto(this)"><figcaption style="font-size:12px">خروج</figcaption></figure>`:'<span>لا صورة خروج</span>'}</div></td><td>${(SHIFT_NAMES[r.shift]||r.shift).replace(/^شفت /,'')}</td><td>${fmt(r.checked_at)}</td><td>${r.checked_out_at?fmt(r.checked_out_at):'جارٍ'}</td><td>${arrivalCell(r)}</td></tr>`).join('')+'</table>':'ما عندك تحضيرات في هذي الفترة.';}
 function togglePanel(btnId,panelId){const el=$(panelId);const show=el.classList.contains('hidden');slideToggle(el,show);$(btnId).setAttribute('aria-expanded',show?'true':'false');return show;}
 $('empSettingsBtn').onclick=()=>togglePanel('empSettingsBtn','empSettingsPanel');
+[['tabEmpRecords','panelEmpRecords'],['tabEmpTheme','panelEmpTheme']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelEmpRecords','panelEmpTheme'].forEach(x=>{if(x!==pn){slideToggle($(x),false);}});slideToggle(el,was);$(t).setAttribute('aria-expanded',was?'true':'false');};});
 $('empRequestsBtn').onclick=()=>{if(togglePanel('empRequestsBtn','empRequestsPanel'))loadMyRequests();};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const REQ_TYPE={leave:'طلب إجازة',immediate:'استئذان فوري',future:'استئذان مستقبلي'};
