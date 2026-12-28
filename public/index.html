@@ -190,6 +190,13 @@ button{transition:background .15s ease,transform .1s ease,opacity .15s ease}
         <div id="panelEmployees" class="hidden"><div id="employees"></div></div>
         <button class="ghost" id="tabRequests">طلبات الموظفين</button>
         <div id="panelRequests" class="hidden"><div id="adminRequests" class="sub">جارٍ التحميل…</div></div>
+        <button class="ghost" id="tabPush">إشعارات المدير</button>
+        <div id="panelPush" class="hidden">
+        <div class="sub">إشعار فوري عند حضور موظف أو خروجه أو وصول طلب منه. على الآيفون: افتح التطبيق المثبت على الشاشة الرئيسية ثم فعّل الإشعارات من هنا.</div>
+        <button id="enablePushBtn">تفعيل إشعارات المدير</button>
+        <button class="ghost" id="testPushBtn">إرسال إشعار تجريبي</button>
+        <div class="msg" id="pushMsg"></div>
+        </div>
         <div id="adminSettingsSections" class="hidden">
         <button class="ghost" id="tabShifts">تعديل الشفتات</button>
         <div id="panelShifts" class="hidden">
@@ -451,7 +458,42 @@ window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.
 window.delRecord=async id=>{if(!confirm('حذف هذا التحضير وصورته؟'))return;await api('/api/admin/record?id='+id,{method:'DELETE'});loadAdmin();};
 window.adminCheckout=async id=>{if(!confirm('تسجيل خروج هذا الموظف من حساب المدير؟'))return;try{await api('/api/admin/checkout',{method:'POST',body:JSON.stringify({id})});loadAdmin();}catch(e){alert(e.message);}};
 window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' وكل تحضيراته نهائيًا؟'))return;await api('/api/admin/employee?id='+id,{method:'DELETE'});loadAdmin();};
-[['tabSettings','panelSettings'],['tabManual','panelManual'],['tabRecords','panelRecords'],['tabEmployees','panelEmployees'],['tabRequests','panelRequests'],['tabShifts','panelShifts'],['tabTheme','panelTheme']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelSettings','panelManual','panelRecords','panelEmployees','panelRequests','panelShifts','panelTheme'].forEach(x=>{if(x!==pn)slideToggle($(x),false);});slideToggle(el,was);};});
+[['tabSettings','panelSettings'],['tabManual','panelManual'],['tabRecords','panelRecords'],['tabEmployees','panelEmployees'],['tabRequests','panelRequests'],['tabPush','panelPush'],['tabShifts','panelShifts'],['tabTheme','panelTheme']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelSettings','panelManual','panelRecords','panelEmployees','panelRequests','panelPush','panelShifts','panelTheme'].forEach(x=>{if(x!==pn)slideToggle($(x),false);});slideToggle(el,was);if(t==='tabPush'&&was)refreshPushStatus();};});
+function urlB64ToUint8Array(s){const pad='='.repeat((4-s.length%4)%4);const b64=(s+pad).replace(/-/g,'+').replace(/_/g,'/');const raw=atob(b64);return Uint8Array.from(raw,c=>c.charCodeAt(0));}
+async function refreshPushStatus(){
+  const msg=$('pushMsg');
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
+    showMsg(msg,'الإشعارات ما تشتغل من هذا المتصفح. على الآيفون افتح التطبيق المثبت على الشاشة الرئيسية.',false);return;
+  }
+  try{
+    const st=await api('/api/admin/push/status');
+    const reg=await navigator.serviceWorker.ready;
+    const sub=await reg.pushManager.getSubscription();
+    if(sub&&Notification.permission==='granted')showMsg(msg,'إشعارات المدير مفعّلة على هذا الجهاز.',true);
+    else if(Notification.permission==='denied')showMsg(msg,'الإشعارات محظورة من إعدادات الجهاز، اسمح بها ثم جرّب مرة ثانية.',false);
+    else showMsg(msg,'اضغط «تفعيل إشعارات المدير» عشان توصلك إشعارات الحضور والخروج والطلبات.',true);
+    if(!st.configured)showMsg(msg,'تنبيه: إعداد الإشعارات على السيرفر ما اكتمل بعد، فعّلها هنا وبتصير تشتغل أول ما يكتمل.',false);
+  }catch(e){showMsg(msg,e.message,false);}
+}
+$('enablePushBtn').onclick=async()=>{
+  const msg=$('pushMsg');
+  try{
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))
+      throw new Error('الإشعارات ما تشتغل من هذا المتصفح. على الآيفون افتح التطبيق المثبت على الشاشة الرئيسية.');
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted')throw new Error('ما انسمح بالإشعارات، اسمح بها من إعدادات الجهاز ثم جرّب.');
+    const st=await api('/api/admin/push/status');
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64ToUint8Array(st.publicKey)});
+    await api('/api/admin/push/subscribe',{method:'POST',body:JSON.stringify({subscription:sub.toJSON()})});
+    showMsg(msg,st.configured?'تم تفعيل إشعارات المدير على هذا الجهاز.':'تم حفظ اشتراك هذا الجهاز، وبتصير الإشعارات تشتغل أول ما يكتمل إعداد السيرفر.',true);
+  }catch(e){showMsg(msg,e.message,false);}
+};
+$('testPushBtn').onclick=async()=>{
+  try{await api('/api/admin/push/test',{method:'POST',body:'{}'});showMsg($('pushMsg'),'انرسل إشعار تجريبي، شوفه على جهازك.',true);}
+  catch(e){showMsg($('pushMsg'),e.message,false);}
+};
 $('recordsDay').onchange=renderRecords;
 $('recordsRange').onchange=()=>{$('recordsDay').value='';if($('recordsRange').value==='export'){location.href='/api/admin/export.xlsx'+($('exportMonth').value?'?month='+$('exportMonth').value:'');}renderRecords();};
 $('manualAddBtn').onclick=async()=>{try{const inn=$('manualIn').value,out=$('manualOut').value;if(!inn)throw new Error('اختر تاريخ ووقت الدخول');await api('/api/admin/manual-record',{method:'POST',body:JSON.stringify({employee_id:Number($('manualEmp').value),shift:$('manualShift').value,checked_at:inn+':00+03:00',checked_out_at:out?out+':00+03:00':null})});showMsg($('manualMsg'),'تمت إضافة التحضير',true);loadAdmin();}catch(e){showMsg($('manualMsg'),e.message,false);}};

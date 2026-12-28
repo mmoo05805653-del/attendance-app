@@ -4,6 +4,16 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { buildWorkbook } = require('./excel');
+const webpush = require('web-push');
+
+// Manager Web Push (VAPID). Public key is safe to ship; the private key
+// lives ONLY in the Render env var VAPID_PRIVATE_KEY, never in code.
+const VAPID_PUBLIC_KEY = 'BDV2pVYwULl7lQsTJCWjLUI72WxzUHb89a1kTQntfDdIlitZIFDwUTEgEyU5brP6-wMJx-P266wkXNlC0Br7mGs';
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
+if (VAPID_PRIVATE_KEY) {
+  try { webpush.setVapidDetails('https://up-attendance.onrender.com/', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY); }
+  catch (e) { console.error('VAPID setup failed', e.message); }
+}
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
@@ -86,6 +96,9 @@ async function initDb() {
     type TEXT NOT NULL, subtype TEXT, days INT, req_date DATE, req_time TEXT,
     note TEXT, status TEXT NOT NULL DEFAULT 'pending',
     created_at TIMESTAMPTZ DEFAULT now(), decided_at TIMESTAMPTZ)`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS push_subscriptions(
+    endpoint TEXT PRIMARY KEY, subscription JSONB NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now())`);
   await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ`);
   await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checkout_photo TEXT`);
   // One-time fix 2026-12-22: Mohamed's Tuesday check-in was recorded as evening (13:00)
@@ -266,6 +279,47 @@ async function listCheckins() {
       can_checkout: nextArrived && Date.now() >= checkoutOpensAt.getTime() };
   });
 }
+
+// ---------- manager push subscriptions ----------
+async function listPushSubscriptions() {
+  if (!pool) { const db = loadJson(); return Array.isArray(db.pushSubscriptions) ? db.pushSubscriptions : []; }
+  return (await pool.query('SELECT endpoint, subscription FROM push_subscriptions')).rows;
+}
+async function savePushSubscription(sub) {
+  if (!pool) {
+    const db = loadJson(); if (!Array.isArray(db.pushSubscriptions)) db.pushSubscriptions = [];
+    db.pushSubscriptions = db.pushSubscriptions.filter(s => s.endpoint !== sub.endpoint);
+    db.pushSubscriptions.push(sub); saveJson(); return;
+  }
+  await pool.query(`INSERT INTO push_subscriptions(endpoint,subscription) VALUES($1,$2)
+    ON CONFLICT(endpoint) DO UPDATE SET subscription=$2`, [sub.endpoint, JSON.stringify(sub)]);
+}
+async function deletePushSubscription(endpoint) {
+  if (!pool) {
+    const db = loadJson(); if (!Array.isArray(db.pushSubscriptions)) db.pushSubscriptions = [];
+    db.pushSubscriptions = db.pushSubscriptions.filter(s => s.endpoint !== endpoint); saveJson(); return;
+  }
+  await pool.query('DELETE FROM push_subscriptions WHERE endpoint=$1', [endpoint]);
+}
+// Fire-and-forget: a push failure must never break check-in/checkout/requests.
+function notifyManager(message) {
+  if (!VAPID_PRIVATE_KEY) return;
+  (async () => {
+    const subs = await listPushSubscriptions();
+    const payload = JSON.stringify({ title: message, body: 'تحضير موظفي الرصيفة', url: '/' });
+    await Promise.all(subs.map(async row => {
+      const sub = row.subscription || row;
+      try {
+        await webpush.sendNotification(sub, payload, { TTL: 3600, urgency: 'high' });
+      } catch (e) {
+        if (e && (e.statusCode === 404 || e.statusCode === 410)) {
+          await deletePushSubscription(sub.endpoint).catch(() => {});
+        } else console.error('push send failed', e && e.statusCode, e && e.message);
+      }
+    }));
+  })().catch(e => console.error('notifyManager failed', e && e.message));
+}
+function firstNameOf(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }
 
 // ---------- helpers ----------
 const sha256 = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -565,6 +619,7 @@ async function handler(req, res) {
       if (typeof v === 'string') return send(res, 400, { error: v });
       const saved = await addRequest(emp.id, v);
       if (!saved) return send(res, 403, { error: `وصلت حد الاستئذان الفوري هذا الشهر (${IMMEDIATE_LIMIT} من ${IMMEDIATE_LIMIT})، ما تقدر ترسل رابع في نفس الشهر` });
+      notifyManager(`جاك طلب من الموظف ${firstNameOf(emp.name)}`);
       return send(res, 200, { ok: true, request: saved,
         immediateUsed: await immediateUsedThisMonth(emp.id), immediateLimit: IMMEDIATE_LIMIT });
     }
@@ -596,6 +651,7 @@ async function handler(req, res) {
       if (duplicate) return send(res, 409, { error: 'أنت محضّر دخولك لهذا الشفت أصلًا', checked_at: duplicate.checked_at });
       const late = lateMinutes(shift);
       const row = await addCheckin({ employee_id: emp.id, shift, lat, lng, distance_m: distance, late_minutes: late, photo_data: photo, is_test: false });
+      if (shift !== 'manager') notifyManager(`حضر الموظف ${firstNameOf(emp.name)}`);
       return send(res, 200, { ok: true, checked_at: row.checked_at, late_minutes: late, distance, is_test: false });
     }
     if (p === '/api/checkout' && req.method === 'POST') {
@@ -617,6 +673,7 @@ async function handler(req, res) {
       const nowIso = new Date().toISOString();
       if (!pool) { const db = loadJson(); const c = db.checkins.find(x => x.id === open.id); c.checked_out_at = nowIso; c.checkout_photo = photo; saveJson(); }
       else await pool.query('UPDATE checkins SET checked_out_at=now(), checkout_photo=$1 WHERE id=$2', [photo, open.id]);
+      if (open.shift !== 'manager') notifyManager(`خرج الموظف ${firstNameOf(emp.name)}`);
       return send(res, 200, { ok: true, checked_out_at: nowIso });
     }
     if (p === '/api/events' && req.method === 'GET') {
@@ -677,6 +734,7 @@ async function handler(req, res) {
         if (Date.now() < shiftEnd.getTime()) return send(res, 403, { error: 'ما تقدر تسجل خروجه إلا بعد نهاية دوامه الرسمي' });
         if (!pool) { const db = loadJson(); const c = db.checkins.find(x => x.id === rec.id); c.checked_out_at = new Date().toISOString(); saveJson(); }
         else await pool.query('UPDATE checkins SET checked_out_at=now() WHERE id=$1', [rec.id]);
+        if (rec.shift !== 'manager') notifyManager(`خرج الموظف ${firstNameOf(rec.employee_name)}`);
         return send(res, 200, { ok: true });
       }
       if (p === '/api/admin/manual-record' && req.method === 'POST') {
@@ -732,6 +790,28 @@ async function handler(req, res) {
         const saved = await decideRequest(Number(id), status);
         if (!saved) return send(res, 404, { error: 'الطلب غير موجود' });
         return send(res, 200, { ok: true, request: saved });
+      }
+      if (p === '/api/admin/push/status' && req.method === 'GET') {
+        const subs = await listPushSubscriptions();
+        return send(res, 200, { configured: !!VAPID_PRIVATE_KEY, publicKey: VAPID_PUBLIC_KEY, subscriptions: subs.length });
+      }
+      if (p === '/api/admin/push/subscribe' && req.method === 'POST') {
+        const { subscription } = await readBody(req);
+        if (!subscription || typeof subscription.endpoint !== 'string' || !subscription.keys
+          || !subscription.keys.p256dh || !subscription.keys.auth)
+          return send(res, 400, { error: 'اشتراك إشعارات غير صحيح' });
+        await savePushSubscription(subscription);
+        return send(res, 200, { ok: true, configured: !!VAPID_PRIVATE_KEY });
+      }
+      if (p === '/api/admin/push/unsubscribe' && req.method === 'POST') {
+        const { endpoint } = await readBody(req);
+        if (endpoint) await deletePushSubscription(String(endpoint));
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/admin/push/test' && req.method === 'POST') {
+        if (!VAPID_PRIVATE_KEY) return send(res, 503, { error: 'إشعارات المدير غير مهيأة على السيرفر بعد' });
+        notifyManager('إشعارات المدير شغالة');
+        return send(res, 200, { ok: true });
       }
       if (p === '/api/admin/unlink' && req.method === 'POST') {
         const { id } = await readBody(req);
@@ -818,5 +898,5 @@ async function handler(req, res) {
 }
 
 initDb().then(async () => { await getSettings().catch(() => {});
-  http.createServer(handler).listen(PORT, () => console.log(`attendance-app on :${PORT} db=${pool ? 'postgres' : 'json-file'} admin=${ADMIN_PASSWORD ? 'set' : 'NOT SET'} export=${process.env.EXPORT_TOKEN ? 'set' : 'NOT SET'}`));
+  http.createServer(handler).listen(PORT, () => console.log(`attendance-app on :${PORT} db=${pool ? 'postgres' : 'json-file'} admin=${ADMIN_PASSWORD ? 'set' : 'NOT SET'} export=${process.env.EXPORT_TOKEN ? 'set' : 'NOT SET'} push=${VAPID_PRIVATE_KEY ? 'set' : 'NOT SET'}`));
 }).catch(e => { console.error('DB init failed', e); process.exit(1); });
