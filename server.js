@@ -64,7 +64,7 @@ let jsonDb = null;
 function loadJson() {
   if (!jsonDb) {
     try { jsonDb = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
-    catch { jsonDb = { employees: [], checkins: [], settings: { ...DEFAULT_SETTINGS }, seq: 1 }; }
+    catch { jsonDb = { employees: [], checkins: [], requests: [], settings: { ...DEFAULT_SETTINGS }, seq: 1 }; }
   }
   return jsonDb;
 }
@@ -81,6 +81,11 @@ async function initDb() {
     lat DOUBLE PRECISION, lng DOUBLE PRECISION, distance_m DOUBLE PRECISION,
     late_minutes INT DEFAULT 0, photo_data TEXT, is_test BOOLEAN DEFAULT false)`);
   await pool.query(`CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value JSONB)`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS employee_requests(
+    id SERIAL PRIMARY KEY, employee_id INT REFERENCES employees(id),
+    type TEXT NOT NULL, subtype TEXT, days INT, req_date DATE, req_time TEXT,
+    note TEXT, status TEXT NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ DEFAULT now(), decided_at TIMESTAMPTZ)`);
   await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ`);
   await pool.query(`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS checkout_photo TEXT`);
   // One-time fix 2026-12-22: Mohamed's Tuesday check-in was recorded as evening (13:00)
@@ -134,6 +139,87 @@ async function unlinkEmployee(id) {
   if (!pool) { const e = loadJson().employees.find(x => x.id === id); if (e) { e.device_token_hash = null; saveJson(); } return !!e; }
   const r = await pool.query('UPDATE employees SET device_token_hash=NULL WHERE id=$1', [id]);
   return r.rowCount > 0;
+}
+const IMMEDIATE_LIMIT = 3;
+function riyadhMonthKey(at = new Date()) { return riyadhDateStr(at).slice(0, 7); }
+async function listRequests(employeeId = null) {
+  if (!pool) {
+    const db = loadJson(); if (!Array.isArray(db.requests)) db.requests = [];
+    return db.requests
+      .filter(r => employeeId === null || r.employee_id === employeeId)
+      .map(r => ({ ...r, employee_name: (db.employees.find(e => e.id === r.employee_id) || {}).name || '' }))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+  const q = `SELECT r.*, e.name AS employee_name FROM employee_requests r
+    JOIN employees e ON e.id=r.employee_id ${employeeId === null ? '' : 'WHERE r.employee_id=$1'}
+    ORDER BY r.created_at DESC`;
+  return (await pool.query(q, employeeId === null ? [] : [employeeId])).rows;
+}
+async function immediateUsedThisMonth(employeeId) {
+  const rows = await listRequests(employeeId);
+  const mk = riyadhMonthKey();
+  return rows.filter(r => r.type === 'immediate' && r.status !== 'rejected' && riyadhMonthKey(r.created_at) === mk).length;
+}
+async function addRequest(empId, b) {
+  const row = { employee_id: empId, type: b.type, subtype: b.subtype || null,
+    days: b.days || null, req_date: b.date || null, req_time: b.time || null,
+    note: b.note || null, status: 'pending' };
+  if (!pool) {
+    const db = loadJson(); if (!Array.isArray(db.requests)) db.requests = [];
+    if (row.type === 'immediate' && await immediateUsedThisMonth(empId) >= IMMEDIATE_LIMIT) return null;
+    const saved = { id: db.seq++, ...row, created_at: new Date().toISOString(), decided_at: null };
+    db.requests.push(saved); saveJson(); return saved;
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [empId]);
+    if (row.type === 'immediate') {
+      const c = await client.query(`SELECT count(*)::int AS n FROM employee_requests
+        WHERE employee_id=$1 AND type='immediate' AND status<>'rejected'
+        AND to_char(created_at AT TIME ZONE 'Asia/Riyadh','YYYY-MM')=$2`, [empId, riyadhMonthKey()]);
+      if (c.rows[0].n >= IMMEDIATE_LIMIT) { await client.query('ROLLBACK'); return null; }
+    }
+    const r = await client.query(`INSERT INTO employee_requests(employee_id,type,subtype,days,req_date,req_time,note)
+      VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [row.employee_id, row.type, row.subtype, row.days, row.req_date, row.req_time, row.note]);
+    await client.query('COMMIT');
+    return r.rows[0];
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
+  finally { client.release(); }
+}
+async function decideRequest(id, status) {
+  if (!pool) {
+    const db = loadJson(); if (!Array.isArray(db.requests)) db.requests = [];
+    const r = db.requests.find(x => x.id === id);
+    if (!r) return null;
+    r.status = status; r.decided_at = new Date().toISOString(); saveJson(); return r;
+  }
+  const r = await pool.query('UPDATE employee_requests SET status=$1, decided_at=now() WHERE id=$2 RETURNING *', [status, id]);
+  return r.rows[0] || null;
+}
+function validateRequest(b) {
+  const types = ['leave', 'immediate', 'future'];
+  if (!b || !types.includes(b.type)) return 'اختر نوع الطلب';
+  const note = String(b.note || '').trim().slice(0, 300);
+  const validDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !isNaN(new Date(d + 'T00:00:00+03:00'));
+  if (b.type === 'leave') {
+    const days = Number(b.days);
+    if (!Number.isInteger(days) || days < 1 || days > 60) return 'أدخل عدد أيام الإجازة (1 إلى 60)';
+    if (!validDate(b.date)) return 'اختر تاريخ بداية الإجازة';
+    if (b.date < riyadhDateStr(new Date())) return 'تاريخ الإجازة لازم يكون اليوم أو بعده';
+    return { type: 'leave', days, date: b.date, note };
+  }
+  if (!['late_arrival', 'early_leave'].includes(b.subtype)) return 'اختر: وصول متأخر أو خروج مبكر';
+  if (b.type === 'immediate') return { type: 'immediate', subtype: b.subtype, note };
+  if (!validDate(b.date)) return 'اختر تاريخ الاستئذان';
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time || '')) return 'اختر وقت الاستئذان';
+  if (new Date(`${b.date}T${b.time}:00+03:00`).getTime() <= Date.now()) return 'الاستئذان المستقبلي لازم يكون بتاريخ ووقت جايين';
+  return { type: 'future', subtype: b.subtype, date: b.date, time: b.time, note };
+}
+async function authEmployee(req) {
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  return token ? await findEmployeeByTokenHash(sha256(token)) : null;
 }
 async function addCheckin(c) {
   if (!pool) {
@@ -375,6 +461,22 @@ async function handler(req, res) {
       const mine = rows.filter(r => r.employee_id === emp.id && !r.is_test).reverse();
       return send(res, 200, { records: mine.map(r => ({ id: r.id, shift: r.shift, checked_at: r.checked_at, ended_at: r.ended_at, checked_out_at: r.checked_out_at || null, next_arrived: r.next_arrived, can_checkout: r.can_checkout, checkout_opens_at: r.checkout_opens_at, late_minutes: r.late_minutes, arrival_delta: r.arrival_delta, duration_minutes: r.duration_minutes, photo_data: r.photo_data })) });
     }
+    if (p === '/api/my-requests' && req.method === 'GET') {
+      const emp = await authEmployee(req);
+      if (!emp) return send(res, 401, { error: 'غير مسجل' });
+      return send(res, 200, { requests: await listRequests(emp.id),
+        immediateUsed: await immediateUsedThisMonth(emp.id), immediateLimit: IMMEDIATE_LIMIT });
+    }
+    if (p === '/api/my-requests' && req.method === 'POST') {
+      const emp = await authEmployee(req);
+      if (!emp) return send(res, 401, { error: 'سجّل أولًا من هذا الجهاز' });
+      const v = validateRequest(await readBody(req));
+      if (typeof v === 'string') return send(res, 400, { error: v });
+      const saved = await addRequest(emp.id, v);
+      if (!saved) return send(res, 403, { error: `وصلت حد الاستئذان الفوري هذا الشهر (${IMMEDIATE_LIMIT} من ${IMMEDIATE_LIMIT})، ما تقدر ترسل رابع في نفس الشهر` });
+      return send(res, 200, { ok: true, request: saved,
+        immediateUsed: await immediateUsedThisMonth(emp.id), immediateLimit: IMMEDIATE_LIMIT });
+    }
     if (p === '/api/checkin' && req.method === 'POST') {
       const token = (req.headers.authorization || '').replace('Bearer ', '');
       const emp = token && await findEmployeeByTokenHash(sha256(token));
@@ -503,7 +605,8 @@ async function handler(req, res) {
       }
       if (p === '/api/admin/employee' && req.method === 'DELETE') {
         const id = Number(url.searchParams.get('id'));
-        if (!pool) { const db = loadJson(); db.checkins = db.checkins.filter(c => c.employee_id !== id); const n = db.employees.length; db.employees = db.employees.filter(e => e.id !== id); saveJson(); return send(res, 200, { ok: true, deleted: n - db.employees.length }); }
+        if (!pool) { const db = loadJson(); db.checkins = db.checkins.filter(c => c.employee_id !== id); if (Array.isArray(db.requests)) db.requests = db.requests.filter(r => r.employee_id !== id); const n = db.employees.length; db.employees = db.employees.filter(e => e.id !== id); saveJson(); return send(res, 200, { ok: true, deleted: n - db.employees.length }); }
+        await pool.query('DELETE FROM employee_requests WHERE employee_id=$1', [id]);
         await pool.query('DELETE FROM checkins WHERE employee_id=$1', [id]);
         const r = await pool.query('DELETE FROM employees WHERE id=$1', [id]);
         return send(res, 200, { ok: true, deleted: r.rowCount });
@@ -511,6 +614,16 @@ async function handler(req, res) {
       if (p === '/api/admin/employees' && req.method === 'GET') {
         const emps = await listEmployees();
         return send(res, 200, { employees: emps.map(e => ({ id: e.id, name: e.name, mobile: e.mobile, linked: !!e.device_token_hash, created_at: e.created_at })) });
+      }
+      if (p === '/api/admin/requests' && req.method === 'GET') {
+        return send(res, 200, { requests: await listRequests() });
+      }
+      if (p === '/api/admin/requests/decide' && req.method === 'POST') {
+        const { id, status } = await readBody(req);
+        if (!['approved', 'rejected'].includes(status)) return send(res, 400, { error: 'اختر موافقة أو رفض' });
+        const saved = await decideRequest(Number(id), status);
+        if (!saved) return send(res, 404, { error: 'الطلب غير موجود' });
+        return send(res, 200, { ok: true, request: saved });
       }
       if (p === '/api/admin/unlink' && req.method === 'POST') {
         const { id } = await readBody(req);
