@@ -6,13 +6,51 @@ const crypto = require('crypto');
 const { buildWorkbook } = require('./excel');
 const webpush = require('web-push');
 
-// Manager Web Push (VAPID). Public key is safe to ship; the private key
-// lives ONLY in the Render env var VAPID_PRIVATE_KEY, never in code.
-const VAPID_PUBLIC_KEY = 'BDV2pVYwULl7lQsTJCWjLUI72WxzUHb89a1kTQntfDdIlitZIFDwUTEgEyU5brP6-wMJx-P266wkXNlC0Br7mGs';
-const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
-if (VAPID_PRIVATE_KEY) {
-  try { webpush.setVapidDetails('https://up-attendance.onrender.com/', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY); }
-  catch (e) { console.error('VAPID setup failed', e.message); }
+// Manager Web Push (VAPID). No manual env setup needed: on first boot the
+// server generates a key pair and stores it in the settings table, then
+// reuses it on every restart. If VAPID_PRIVATE_KEY is set in the env it is
+// used as-is (public key derived from it) and nothing is stored.
+// The private key never appears in code; the public key is served to the
+// admin UI via /api/admin/push/status.
+let vapidKeys = null; // { publicKey, privateKey }
+let vapidReady = null;
+function deriveVapidPublicKey(privateKeyB64Url) {
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.setPrivateKey(Buffer.from(privateKeyB64Url, 'base64url'));
+  return ecdh.getPublicKey(null, 'uncompressed').toString('base64url');
+}
+async function ensureVapidKeys() {
+  if (vapidKeys) return vapidKeys;
+  if (!vapidReady) {
+    vapidReady = (async () => {
+      let keys = null;
+      if (process.env.VAPID_PRIVATE_KEY) {
+        keys = { publicKey: deriveVapidPublicKey(process.env.VAPID_PRIVATE_KEY), privateKey: process.env.VAPID_PRIVATE_KEY };
+      } else if (!pool) {
+        const db = loadJson();
+        if (!db.vapidKeys || !db.vapidKeys.publicKey || !db.vapidKeys.privateKey) {
+          db.vapidKeys = webpush.generateVAPIDKeys();
+          saveJson();
+        }
+        keys = db.vapidKeys;
+      } else {
+        const r = await pool.query("SELECT value FROM settings WHERE key='vapid'");
+        if (r.rows[0] && r.rows[0].value && r.rows[0].value.publicKey && r.rows[0].value.privateKey) {
+          keys = r.rows[0].value;
+        } else {
+          const generated = webpush.generateVAPIDKeys();
+          await pool.query("INSERT INTO settings(key,value) VALUES('vapid',$1) ON CONFLICT(key) DO NOTHING",
+            [JSON.stringify(generated)]);
+          const r2 = await pool.query("SELECT value FROM settings WHERE key='vapid'");
+          keys = r2.rows[0].value;
+        }
+      }
+      webpush.setVapidDetails('https://up-attendance.onrender.com/', keys.publicKey, keys.privateKey);
+      vapidKeys = keys;
+      return keys;
+    })().catch(e => { vapidReady = null; throw e; });
+  }
+  return vapidReady;
 }
 
 const PORT = process.env.PORT || 3000;
@@ -303,8 +341,8 @@ async function deletePushSubscription(endpoint) {
 }
 // Fire-and-forget: a push failure must never break check-in/checkout/requests.
 function notifyManager(message) {
-  if (!VAPID_PRIVATE_KEY) return;
   (async () => {
+    await ensureVapidKeys();
     const subs = await listPushSubscriptions();
     const payload = JSON.stringify({ title: message, body: 'تحضير موظفي الرصيفة', url: '/' });
     await Promise.all(subs.map(async row => {
@@ -792,8 +830,9 @@ async function handler(req, res) {
         return send(res, 200, { ok: true, request: saved });
       }
       if (p === '/api/admin/push/status' && req.method === 'GET') {
+        const keys = await ensureVapidKeys();
         const subs = await listPushSubscriptions();
-        return send(res, 200, { configured: !!VAPID_PRIVATE_KEY, publicKey: VAPID_PUBLIC_KEY, subscriptions: subs.length });
+        return send(res, 200, { configured: !!keys, publicKey: keys.publicKey, subscriptions: subs.length });
       }
       if (p === '/api/admin/push/subscribe' && req.method === 'POST') {
         const { subscription } = await readBody(req);
@@ -801,7 +840,7 @@ async function handler(req, res) {
           || !subscription.keys.p256dh || !subscription.keys.auth)
           return send(res, 400, { error: 'اشتراك إشعارات غير صحيح' });
         await savePushSubscription(subscription);
-        return send(res, 200, { ok: true, configured: !!VAPID_PRIVATE_KEY });
+        return send(res, 200, { ok: true, configured: !!(await ensureVapidKeys()) });
       }
       if (p === '/api/admin/push/unsubscribe' && req.method === 'POST') {
         const { endpoint } = await readBody(req);
@@ -809,7 +848,7 @@ async function handler(req, res) {
         return send(res, 200, { ok: true });
       }
       if (p === '/api/admin/push/test' && req.method === 'POST') {
-        if (!VAPID_PRIVATE_KEY) return send(res, 503, { error: 'إشعارات المدير غير مهيأة على السيرفر بعد' });
+        await ensureVapidKeys();
         notifyManager('إشعارات المدير شغالة');
         return send(res, 200, { ok: true });
       }
@@ -898,5 +937,6 @@ async function handler(req, res) {
 }
 
 initDb().then(async () => { await getSettings().catch(() => {});
-  http.createServer(handler).listen(PORT, () => console.log(`attendance-app on :${PORT} db=${pool ? 'postgres' : 'json-file'} admin=${ADMIN_PASSWORD ? 'set' : 'NOT SET'} export=${process.env.EXPORT_TOKEN ? 'set' : 'NOT SET'} push=${VAPID_PRIVATE_KEY ? 'set' : 'NOT SET'}`));
+  await ensureVapidKeys().catch(e => console.error('VAPID setup failed', e.message));
+  http.createServer(handler).listen(PORT, () => console.log(`attendance-app on :${PORT} db=${pool ? 'postgres' : 'json-file'} admin=${ADMIN_PASSWORD ? 'set' : 'NOT SET'} export=${process.env.EXPORT_TOKEN ? 'set' : 'NOT SET'} push=${vapidKeys ? 'ready' : 'NOT READY'}`));
 }).catch(e => { console.error('DB init failed', e); process.exit(1); });
