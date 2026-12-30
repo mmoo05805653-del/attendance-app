@@ -757,10 +757,27 @@ async function handler(req, res) {
     if (p === '/api/admin/me' && req.method === 'GET') {
         return send(res, 200, { admin: isAdmin(req) });
       }
+      if (p === '/api/admin/reopen' && req.method === 'POST' && exportTokenStatus(req)==='ok') {
+        const { id } = await readBody(req);
+        if (pool) await pool.query('UPDATE checkins SET checked_out_at=NULL, checkout_photo=NULL WHERE id=$1', [Number(id)]);
+        return send(res, 200, { ok: true });
+      }
       if (!isAdmin(req)) return send(res, 401, { error: 'دخول المدير فقط' });
       if (p === '/api/admin/records' && req.method === 'GET') {
         const rows = await listCheckins();
         return send(res, 200, { records: rows.reverse() });
+      }
+      if (p === '/api/admin/archive' && req.method === 'GET') {
+        const st = await getSettings();
+        return send(res, 200, { months: st.archivedMonths || [] });
+      }
+      if (p === '/api/admin/archive' && req.method === 'POST') {
+        const { month } = await readBody(req);
+        if (!/^\d{4}-\d{2}$/.test(month || '')) return send(res, 400, { error: 'اختر الشهر' });
+        const st = await getSettings();
+        st.archivedMonths = [...new Set([...(st.archivedMonths || []), month])].sort();
+        await saveSettings(st);
+        return send(res, 200, { ok: true, months: st.archivedMonths });
       }
       if (p === '/api/admin/checkout' && req.method === 'POST') {
         const { id } = await readBody(req);

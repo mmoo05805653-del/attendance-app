@@ -191,6 +191,13 @@ button{transition:background .15s ease,transform .1s ease,opacity .15s ease}
         <button class="ghost" id="tabRequests">طلبات الموظفين</button>
         <div id="panelRequests" class="hidden"><div id="adminRequests" class="sub">جارٍ التحميل…</div></div>
         <div id="adminSettingsSections" class="hidden">
+<button class="ghost" id="tabArchive">أرشيف التحضيرات</button>
+        <div id="panelArchive" class="hidden">
+        <div class="row"><input id="archiveMonth" type="month"><button class="ghost" id="archiveBtn">أرشفة الشهر</button></div>
+        <div id="archiveList" class="sub">جارٍ التحميل…</div>
+        <div id="archiveRecords" style="overflow-x:auto"></div>
+        </div>
+        
         <button class="ghost" id="tabShifts">تعديل الشفتات</button>
         <div id="panelShifts" class="hidden">
         <div id="shiftRows"></div>
@@ -458,7 +465,7 @@ window.unlink=async id=>{await api('/api/admin/unlink',{method:'POST',body:JSON.
 window.delRecord=async id=>{if(!confirm('حذف هذا التحضير وصورته؟'))return;await api('/api/admin/record?id='+id,{method:'DELETE'});loadAdmin();};
 window.adminCheckout=async id=>{if(!confirm('تسجيل خروج هذا الموظف من حساب المدير؟'))return;try{await api('/api/admin/checkout',{method:'POST',body:JSON.stringify({id})});loadAdmin();}catch(e){alert(e.message);}};
 window.delEmployee=async(id,name)=>{if(!confirm('حذف الموظف '+name+' وكل تحضيراته نهائيًا؟'))return;await api('/api/admin/employee?id='+id,{method:'DELETE'});loadAdmin();};
-[['tabSettings','panelSettings'],['tabManual','panelManual'],['tabRecords','panelRecords'],['tabEmployees','panelEmployees'],['tabRequests','panelRequests'],['tabPush','panelPush'],['tabShifts','panelShifts'],['tabTheme','panelTheme']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelSettings','panelManual','panelRecords','panelEmployees','panelRequests','panelPush','panelShifts','panelTheme'].forEach(x=>{if(x!==pn)slideToggle($(x),false);});slideToggle(el,was);if(t==='tabPush'&&was)refreshPushStatus();};});
+[['tabSettings','panelSettings'],['tabManual','panelManual'],['tabRecords','panelRecords'],['tabEmployees','panelEmployees'],['tabRequests','panelRequests'],['tabArchive','panelArchive'],['tabPush','panelPush'],['tabShifts','panelShifts'],['tabTheme','panelTheme']].forEach(([t,pn])=>{$(t).onclick=()=>{const el=$(pn);const was=el.classList.contains('hidden');['panelSettings','panelManual','panelRecords','panelEmployees','panelRequests','panelArchive','panelPush','panelShifts','panelTheme'].forEach(x=>{if(x!==pn)slideToggle($(x),false);});slideToggle(el,was);if(t==='tabPush'&&was)refreshPushStatus();if(t==='tabArchive'&&was)loadArchive();};});
 function urlB64ToUint8Array(s){const pad='='.repeat((4-s.length%4)%4);const b64=(s+pad).replace(/-/g,'+').replace(/_/g,'/');const raw=atob(b64);return Uint8Array.from(raw,c=>c.charCodeAt(0));}
 async function refreshPushStatus(){
   const msg=$('pushMsg');
@@ -499,6 +506,23 @@ $('recordsRange').onchange=()=>{$('recordsDay').value='';if($('recordsRange').va
 $('manualAddBtn').onclick=async()=>{try{const inn=$('manualIn').value,out=$('manualOut').value;if(!inn)throw new Error('اختر تاريخ ووقت الدخول');await api('/api/admin/manual-record',{method:'POST',body:JSON.stringify({employee_id:Number($('manualEmp').value),shift:$('manualShift').value,checked_at:inn+':00+03:00',checked_out_at:out?out+':00+03:00':null})});showMsg($('manualMsg'),'تمت إضافة التحضير',true);loadAdmin();}catch(e){showMsg($('manualMsg'),e.message,false);}};
 $('setHereBtn').onclick=async()=>{const c=await getLocation();$('shopLat').value=c.latitude;$('shopLng').value=c.longitude;};
 $('saveSettingsBtn').onclick=async()=>{await api('/api/admin/settings',{method:'PUT',body:JSON.stringify({shopLat:Number($('shopLat').value),shopLng:Number($('shopLng').value),radiusMeters:Number($('radius').value)})});alert('تم الحفظ');};
+
+async function loadArchive(){
+  const r=await fetch('/api/admin/archive'); const d=await r.json();
+  const months=d.months||[];
+  $('archiveList').innerHTML=months.length?months.map(m=>`<button class="ghost" onclick="showArchiveMonth('${m}')">${m}</button>`).join(''):'ما فيه أشهر مؤرشفة بعد';
+}
+async function showArchiveMonth(m){
+  const r=await fetch('/api/admin/records'); const d=await r.json();
+  const rows=(d.records||[]).filter(x=>String(x.checked_at).slice(0,7)===m);
+  $('archiveRecords').innerHTML='<div class="sub">'+m+': '+rows.length+' تحضير</div>'+rows.map(x=>`<div class="sub">${x.employee_name} — ${x.shift} — ${new Date(x.checked_at).toLocaleString('ar-SA')}</div>`).join('');
+}
+$('archiveBtn').onclick=async()=>{
+  const month=$('archiveMonth').value; if(!month)return alert('اختر الشهر');
+  if(!confirm('أرشفة تحضيرات شهر '+month+'؟'))return;
+  await fetch('/api/admin/archive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({month})});
+  loadArchive();
+};
 </script>
 </body>
 </html>
