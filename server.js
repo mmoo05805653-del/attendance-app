@@ -775,6 +775,12 @@ async function handler(req, res) {
         if (rec.shift !== 'manager') notifyManager(`خرج الموظف ${firstNameOf(rec.employee_name)}`);
         return send(res, 200, { ok: true });
       }
+      if (p === '/api/admin/reopen' && req.method === 'POST') {
+        const { id } = await readBody(req);
+        if (!pool) { const db = loadJson(); const c = db.checkins.find(x => x.id === Number(id)); if (c) { c.checked_out_at = null; c.checkout_photo = null; saveJson(); } }
+        else await pool.query('UPDATE checkins SET checked_out_at=NULL, checkout_photo=NULL WHERE id=$1', [Number(id)]);
+        return send(res, 200, { ok: true });
+      }
       if (p === '/api/admin/manual-record' && req.method === 'POST') {
         const b = await readBody(req);
         const empId = Number(b.employee_id);
